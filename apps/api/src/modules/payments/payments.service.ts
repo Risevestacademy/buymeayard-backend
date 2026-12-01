@@ -87,7 +87,7 @@ export class PaymentsService {
       });
     }
 
-    // Re-check at checkout: the creator may have lost verification since the
+    // Re-check at checkout: the creator may have been suspended since the
     // support was created. Already-captured payments are never blocked.
     if (support.creator.status !== CreatorStatus.ACTIVE) {
       throw new ForbiddenException({

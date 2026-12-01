@@ -168,23 +168,15 @@ export const PROTECTED_CREATOR_STATUSES: ReadonlySet<string> = new Set([
   CreatorStatus.DEACTIVATED,
 ]);
 
-/** Creator status implied by kycStatus, enforcing ACTIVE => VERIFIED. */
-export function creatorStatusForKyc(
-  currentStatus: string,
-  kycStatus: KycStatus,
-): string {
+/**
+ * Creator status after a verification change. Verification only gates
+ * payouts (adding a bank account and withdrawing), so it never decides whether
+ * a creator is active: an onboarded creator is ACTIVE whatever their KYC
+ * status, and standing (suspended, banned, deactivated) is left alone. Also
+ * lifts creators left in an older, KYC-driven status.
+ */
+export function creatorStatusAfterKyc(currentStatus: string): string {
   if (PROTECTED_CREATOR_STATUSES.has(currentStatus)) return currentStatus;
-
-  if (kycStatus === KycStatus.VERIFIED) return CreatorStatus.ACTIVE;
-
-  // Anything not verified must never remain publicly active.
-  if (kycStatus === KycStatus.PENDING || kycStatus === KycStatus.NEEDS_REVIEW) {
-    return currentStatus === CreatorStatus.REGISTERED
-      ? currentStatus
-      : CreatorStatus.KYC_PENDING;
-  }
-
-  return currentStatus === CreatorStatus.REGISTERED
-    ? currentStatus
-    : CreatorStatus.PROFILE_CREATED;
+  if (currentStatus === CreatorStatus.REGISTERED) return currentStatus;
+  return CreatorStatus.ACTIVE;
 }

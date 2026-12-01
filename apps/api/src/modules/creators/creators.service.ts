@@ -450,7 +450,7 @@ export class CreatorsService {
           slug: cleanSlug,
           status:
             existingProfile.status === 'REGISTERED'
-              ? 'PROFILE_CREATED'
+              ? 'ACTIVE'
               : existingProfile.status,
         },
         include: {
@@ -484,7 +484,7 @@ export class CreatorsService {
           userId,
           creatorName,
           slug: cleanSlug,
-          status: 'PROFILE_CREATED',
+          status: 'ACTIVE',
           kycStatus: 'NOT_SUBMITTED',
         },
         include: {
