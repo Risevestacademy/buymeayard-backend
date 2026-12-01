@@ -9,7 +9,7 @@ import { ErrorCodes } from '../../common/errors/error-codes';
 import type { KycDecisionSummary } from '../../infrastructure/kyc/kyc-provider.interface';
 import {
   checkSubmissionTransition,
-  creatorStatusForKyc,
+  creatorStatusAfterKyc,
   kycStatusForSubmission,
   kycStatusFromPriorOutcome,
 } from './kyc-state';
@@ -316,7 +316,7 @@ export class KycTransitionService {
           submission.status,
           kycStatusFromPriorOutcome(prior?.status),
         );
-    const status = creatorStatusForKyc(creator.status, kycStatus);
+    const status = creatorStatusAfterKyc(creator.status);
     const kycVerifiedAt =
       kycStatus === KycStatus.VERIFIED
         ? creator.kycStatus === KycStatus.VERIFIED && creator.kycVerifiedAt

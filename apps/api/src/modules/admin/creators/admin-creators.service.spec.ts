@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { AdminCreatorsService } from './admin-creators.service';
 
 describe('AdminCreatorsService.setStatus', () => {
@@ -43,26 +42,21 @@ describe('AdminCreatorsService.setStatus', () => {
     );
   });
 
-  it('reactivates only a verified, unblocked creator', async () => {
-    const ok = setup(verified);
-    await ok.service.setStatus('cr-1', 'admin-1', {
-      status: 'ACTIVE' as never,
-      reason: 'Cleared',
-    });
-    expect(ok.prisma.creatorProfile.update).toHaveBeenCalled();
-
+  it('reactivates a creator without needing verification', async () => {
     for (const creator of [
-      { ...verified, kycStatus: 'REJECTED' },
-      { ...verified, kycBlockedAt: new Date() },
+      verified,
+      { ...verified, kycStatus: 'NOT_SUBMITTED' },
+      { ...verified, kycStatus: 'REJECTED', kycBlockedAt: new Date() },
     ]) {
       const { service, prisma } = setup(creator);
-      await expect(
-        service.setStatus('cr-1', 'admin-1', {
-          status: 'ACTIVE' as never,
-          reason: 'x',
-        }),
-      ).rejects.toThrow(BadRequestException);
-      expect(prisma.creatorProfile.update).not.toHaveBeenCalled();
+      await service.setStatus('cr-1', 'admin-1', {
+        status: 'ACTIVE' as never,
+        reason: 'Cleared',
+      });
+      expect(prisma.creatorProfile.update).toHaveBeenCalledWith({
+        where: { id: 'cr-1' },
+        data: { status: 'ACTIVE' },
+      });
     }
   });
 });

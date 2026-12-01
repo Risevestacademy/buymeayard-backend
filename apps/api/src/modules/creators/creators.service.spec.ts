@@ -198,7 +198,7 @@ describe('CreatorsService', () => {
           userId: 'user-1',
           creatorName: 'Adeola Johnson',
           slug: 'adeola',
-          status: 'PROFILE_CREATED',
+          status: 'ACTIVE',
           socialLinks: [],
           materials: [],
           user: { name: 'Adeola Johnson' },
@@ -209,7 +209,7 @@ describe('CreatorsService', () => {
         userId: 'user-1',
         creatorName: 'Adeola Johnson',
         slug: 'adeola',
-        status: 'PROFILE_CREATED',
+        status: 'ACTIVE',
         user: { name: 'Adeola Johnson' },
       });
 
@@ -231,7 +231,7 @@ describe('CreatorsService', () => {
           userId: 'user-1',
           creatorName: 'Adeola Johnson',
           slug: 'adeola',
-          status: 'PROFILE_CREATED',
+          status: 'ACTIVE',
           kycStatus: 'NOT_SUBMITTED',
         },
         include: {

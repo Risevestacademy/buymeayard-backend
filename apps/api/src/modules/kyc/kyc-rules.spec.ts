@@ -5,7 +5,7 @@ import {
 } from '@buymeayard/types';
 import {
   checkSubmissionTransition,
-  creatorStatusForKyc,
+  creatorStatusAfterKyc,
   kycStatusForSubmission,
   kycStatusFromPriorOutcome,
   missingRequiredChecks,
@@ -113,45 +113,22 @@ describe('KYC state rules', () => {
     });
   });
 
-  describe('creatorStatusForKyc (invariant: ACTIVE => VERIFIED)', () => {
-    it('activates on verification', () => {
-      expect(creatorStatusForKyc(C.PROFILE_CREATED, K.VERIFIED)).toBe(C.ACTIVE);
-      expect(creatorStatusForKyc(C.KYC_PENDING, K.VERIFIED)).toBe(C.ACTIVE);
-    });
+  describe('creatorStatusAfterKyc (verification only gates payouts)', () => {
+    it.each([[C.PROFILE_CREATED], [C.KYC_PENDING], [C.VERIFIED], [C.ACTIVE]])(
+      'keeps an onboarded %s creator active',
+      (status) => {
+        expect(creatorStatusAfterKyc(status)).toBe(C.ACTIVE);
+      },
+    );
 
-    it('moves to KYC_PENDING while pending or in review', () => {
-      expect(creatorStatusForKyc(C.PROFILE_CREATED, K.PENDING)).toBe(
-        C.KYC_PENDING,
-      );
-      expect(creatorStatusForKyc(C.PROFILE_CREATED, K.NEEDS_REVIEW)).toBe(
-        C.KYC_PENDING,
-      );
-    });
-
-    it.each([
-      [K.REJECTED],
-      [K.EXPIRED],
-      [K.NOT_SUBMITTED],
-      [K.PENDING],
-      [K.NEEDS_REVIEW],
-    ])('never leaves an ACTIVE creator active when kyc is %s', (kyc) => {
-      expect(creatorStatusForKyc(C.ACTIVE, kyc)).not.toBe(C.ACTIVE);
-    });
-
-    it('delists on rejection or expiry', () => {
-      expect(creatorStatusForKyc(C.ACTIVE, K.REJECTED)).toBe(C.PROFILE_CREATED);
-      expect(creatorStatusForKyc(C.ACTIVE, K.EXPIRED)).toBe(C.PROFILE_CREATED);
-      expect(creatorStatusForKyc(C.KYC_PENDING, K.NOT_SUBMITTED)).toBe(
-        C.PROFILE_CREATED,
-      );
+    it('does not activate a creator who has not onboarded', () => {
+      expect(creatorStatusAfterKyc(C.REGISTERED)).toBe(C.REGISTERED);
     });
 
     it.each([[C.SUSPENDED], [C.BANNED], [C.DEACTIVATED]])(
-      'never changes a %s creator, even on verification',
+      'never changes a %s creator',
       (status) => {
-        for (const kyc of Object.values(K)) {
-          expect(creatorStatusForKyc(status, kyc)).toBe(status);
-        }
+        expect(creatorStatusAfterKyc(status)).toBe(status);
       },
     );
   });

@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { AuditLogService } from '../../analytics/audit-log.service';
@@ -10,7 +6,7 @@ import { LedgerService } from '../../ledger/ledger.service';
 import { ErrorCodes } from '../../../common/errors/error-codes';
 import { buildPagination } from '../../../common/utils/pagination.util';
 import { MoneyUtil } from '../../../common/utils/money.util';
-import { AccountType, CreatorStatus, KycStatus } from '@buymeayard/types';
+import { AccountType, CreatorStatus } from '@buymeayard/types';
 import { IN_FLIGHT_PAYOUT_STATUSES } from '../../payouts/payouts.service';
 import {
   AdminCreatorsQueryDto,
@@ -191,20 +187,9 @@ export class AdminCreatorsService {
   async setStatus(id: string, adminId: string, dto: AdminSetCreatorStatusDto) {
     const creator = await this.prisma.creatorProfile.findUnique({
       where: { id },
-      select: { id: true, status: true, kycStatus: true, kycBlockedAt: true },
+      select: { id: true, status: true },
     });
     if (!creator) this.notFound();
-
-    if (
-      dto.status === CreatorStatus.ACTIVE &&
-      (creator.kycStatus !== KycStatus.VERIFIED || creator.kycBlockedAt)
-    ) {
-      throw new BadRequestException({
-        code: ErrorCodes.INVALID_STATUS_CHANGE,
-        message:
-          'A creator can only be reactivated once their identity is verified and not blocked',
-      });
-    }
 
     await this.prisma.creatorProfile.update({
       where: { id },
