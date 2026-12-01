@@ -252,34 +252,20 @@ describeDb('KYC concurrency (real Postgres)', () => {
     ).toBe(2);
   });
 
-  it('the database itself rejects ACTIVE without VERIFIED and unknown statuses', async () => {
+  it('the database allows ACTIVE without VERIFIED but rejects unknown kyc statuses', async () => {
     const creator = await newCreator();
-    await expect(
-      prisma.creatorProfile.update({
-        where: { id: creator.id },
-        data: { status: 'ACTIVE' },
-      }),
-    ).rejects.toThrow(/creator_profiles_active_requires_verified/);
     await expect(
       prisma.creatorProfile.update({
         where: { id: creator.id },
         data: { kycStatus: 'BOGUS' },
       }),
     ).rejects.toThrow(/creator_profiles_kyc_status_check/);
-    // Verifying and activating together is allowed
+    // Verification only gates payouts, so activating needs no verification
     await expect(
       prisma.creatorProfile.update({
         where: { id: creator.id },
-        data: { status: 'ACTIVE', kycStatus: 'VERIFIED' },
+        data: { status: 'ACTIVE' },
       }),
-    ).resolves.toMatchObject({ status: 'ACTIVE' });
-  });
-
-  it('no ACTIVE creator exists without VERIFIED kyc', async () => {
-    expect(
-      await prisma.creatorProfile.count({
-        where: { status: 'ACTIVE', NOT: { kycStatus: 'VERIFIED' } },
-      }),
-    ).toBe(0);
+    ).resolves.toMatchObject({ status: 'ACTIVE', kycStatus: 'NOT_SUBMITTED' });
   });
 });
