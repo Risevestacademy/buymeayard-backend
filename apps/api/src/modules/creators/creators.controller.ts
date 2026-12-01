@@ -604,7 +604,7 @@ Payout history comes from \`GET /creators/me/payouts\`. Quick flags are also on 
   @ApiOperation({
     summary: 'Update creator profile',
     description:
-      'Updates the creator display name and/or bio after initial onboarding. Bio is limited to 160 characters per design spec.',
+      'Updates the creator display name, bio and/or page handle (`slug`) after initial onboarding. Changing the slug changes the page link, so the old link stops working. Send `creatorName` and `slug` together when renaming. Bio is limited to 160 characters per design spec. Use `GET /creators/check-slug` to check a handle while typing.',
   })
   @ApiBody({
     type: UpdateProfileDto,
@@ -614,6 +614,10 @@ Payout history comes from \`GET /creators/me/payouts\`. Quick flags are also on 
         value: {
           bio: 'I create honest lifestyle stories, practical guides and everyday inspiration.',
         },
+      },
+      renamePage: {
+        summary: 'Change the name and the page link',
+        value: { creatorName: 'Fisayo Rotibi', slug: 'fisayo' },
       },
       updateBoth: {
         summary: 'Update name and bio',
@@ -631,12 +635,18 @@ Payout history comes from \`GET /creators/me/payouts\`. Quick flags are also on 
   })
   @ApiResponse({
     status: 400,
-    description: 'Validation error (e.g. bio exceeds 160 characters).',
+    description:
+      'Validation error (e.g. bio exceeds 160 characters, or the slug is too short, too long, reserved or has invalid characters).',
     type: ErrorResponseDto,
   })
   @ApiResponse({
     status: 404,
     description: 'Creator profile not found.',
+    type: ErrorResponseDto,
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Conflict: the slug is already taken by another creator.',
     type: ErrorResponseDto,
   })
   async updateProfile(

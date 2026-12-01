@@ -17,4 +17,13 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsString()
   bio?: string;
+
+  @ApiPropertyOptional({
+    example: 'adeola',
+    description:
+      'Page handle, the part after buymeayard.com/. Changing it changes the page link. 3-30 letters, numbers, hyphens or underscores. 409 if another creator has it.',
+  })
+  @IsOptional()
+  @IsString()
+  slug?: string;
 }
