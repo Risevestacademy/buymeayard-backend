@@ -170,7 +170,7 @@ describe('KycService', () => {
         }),
       );
       expect(creator.kycStatus).toBe('PENDING');
-      expect(creator.status).toBe('KYC_PENDING');
+      expect(creator.status).toBe('ACTIVE');
       expect(prisma.submissions[0].claimedDetails).toEqual(details);
     });
 
@@ -192,7 +192,7 @@ describe('KycService', () => {
         }),
       );
       expect(creator.kycStatus).toBe('PENDING');
-      expect(creator.status).toBe('KYC_PENDING');
+      expect(creator.status).toBe('ACTIVE');
       expect(prisma.submissions[0].claimedDetails).toBeNull();
     });
 
@@ -412,7 +412,7 @@ describe('KycService', () => {
       expect(creator.status).toBe('ACTIVE');
     });
 
-    it('rejection stores a user-safe reason and keeps the creator unpublished', async () => {
+    it('rejection stores a user-safe reason and leaves the creator active', async () => {
       const creator = prisma.addCreator();
       await start(creator.userId);
       await webhook('sess-1', 'Declined', {
@@ -421,7 +421,7 @@ describe('KycService', () => {
 
       expect(prisma.submissions[0].rejectionReason).toMatch(/expired/);
       expect(creator.kycStatus).toBe('REJECTED');
-      expect(creator.status).toBe('PROFILE_CREATED');
+      expect(creator.status).toBe('ACTIVE');
     });
 
     it('never reactivates a suspended creator', async () => {
@@ -456,7 +456,7 @@ describe('KycService', () => {
           workflowId: 'foreign',
         }),
       ).resolves.toEqual({ received: true, ignored: 'unknown_session' });
-      expect(other.status).toBe('PROFILE_CREATED');
+      expect(other.status).toBe('ACTIVE');
     });
 
     it('ignores sandbox events in production', async () => {
@@ -466,7 +466,7 @@ describe('KycService', () => {
       await expect(
         webhook('sess-1', 'Approved', { environment: 'sandbox' }),
       ).resolves.toEqual({ received: true, ignored: 'sandbox_event' });
-      expect(creator.status).toBe('KYC_PENDING');
+      expect(creator.status).toBe('ACTIVE');
     });
 
     it('ignores unrecognised provider statuses', async () => {
@@ -488,7 +488,7 @@ describe('KycService', () => {
 
       await webhook('sess-2', 'Abandoned');
       expect(creator.kycStatus).toBe('REJECTED');
-      expect(creator.status).toBe('PROFILE_CREATED');
+      expect(creator.status).toBe('ACTIVE');
     });
   });
 
@@ -498,7 +498,7 @@ describe('KycService', () => {
       const res = await service.getMyKyc(creator.userId);
       expect(res).toMatchObject({
         kycStatus: 'NOT_SUBMITTED',
-        contributionsEnabled: false,
+        contributionsEnabled: true,
         canStartSession: true,
         prefill: { firstName: 'Mariam', lastName: 'Omiteru' },
         latestSubmission: null,
@@ -611,7 +611,7 @@ describe('KycService', () => {
         admin.approve(submission.id, 'admin-1'),
       ).rejects.toBeInstanceOf(BadGatewayException);
       expect(submission.status).toBe(S.NEEDS_REVIEW);
-      expect(creator.status).toBe('KYC_PENDING');
+      expect(creator.status).toBe('ACTIVE');
     });
 
     it('reject stores the admin reason for the creator', async () => {
@@ -642,7 +642,7 @@ describe('KycService', () => {
       expect(provider.updateStatus).not.toHaveBeenCalled();
     });
 
-    it('revoke unpublishes a verified creator', async () => {
+    it('revoke blocks payouts but leaves the creator active', async () => {
       const creator = prisma.addCreator();
       await start(creator.userId);
       await webhook('sess-1', 'Approved');
@@ -654,7 +654,7 @@ describe('KycService', () => {
         'Fraud investigation',
       );
       expect(creator.kycStatus).toBe('REJECTED');
-      expect(creator.status).toBe('PROFILE_CREATED');
+      expect(creator.status).toBe('ACTIVE');
       expect(creator.kycVerifiedAt).toBeNull();
     });
 
@@ -705,7 +705,7 @@ describe('KycService', () => {
         occurredAt: new Date(Date.now() + 60_000),
       });
       expect(creator.kycStatus).toBe('REJECTED');
-      expect(creator.status).toBe('PROFILE_CREATED');
+      expect(creator.status).toBe('ACTIVE');
     });
 
     it('revoke is applied locally even when the provider is down', async () => {
@@ -714,7 +714,7 @@ describe('KycService', () => {
 
       await admin.revoke(creator.id, 'admin-1', 'Fraud investigation');
       expect(creator.kycStatus).toBe('REJECTED');
-      expect(creator.status).toBe('PROFILE_CREATED');
+      expect(creator.status).toBe('ACTIVE');
     });
 
     it('admin approval of a blocked creator is refused', async () => {
@@ -888,7 +888,7 @@ describe('KycService', () => {
       );
       expect(creatorAudit.at(-1)?.previousState).toEqual({
         kycStatus: 'PENDING',
-        status: 'KYC_PENDING',
+        status: 'ACTIVE',
       });
     });
 
@@ -934,7 +934,7 @@ describe('KycService', () => {
         'FACE_MATCH',
       ]);
       expect(creator.kycStatus).toBe('NEEDS_REVIEW');
-      expect(creator.status).toBe('KYC_PENDING');
+      expect(creator.status).toBe('ACTIVE');
       const queue = await admin.listQueue({} as never);
       expect(queue.items.map((s) => s.id)).toEqual([submission.id]);
       expect(queue.pagination).toEqual({
@@ -952,7 +952,7 @@ describe('KycService', () => {
         summary: { ...approvedSummary(), livenessStatus: 'Declined' },
       });
       expect(prisma.submissions[0].status).toBe(S.NEEDS_REVIEW);
-      expect(creator.status).not.toBe('ACTIVE');
+      expect(creator.status).toBe('ACTIVE');
     });
 
     it('an approval without any decision data goes to review, then a full reconcile verifies', async () => {

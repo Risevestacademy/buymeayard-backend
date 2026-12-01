@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CreatorsService } from './creators.service';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 
 describe('CreatorsService', () => {
@@ -197,7 +198,7 @@ describe('CreatorsService', () => {
           userId: 'user-1',
           creatorName: 'Adeola Johnson',
           slug: 'adeola',
-          status: 'PROFILE_CREATED',
+          status: 'ACTIVE',
           socialLinks: [],
           materials: [],
           user: { name: 'Adeola Johnson' },
@@ -208,7 +209,7 @@ describe('CreatorsService', () => {
         userId: 'user-1',
         creatorName: 'Adeola Johnson',
         slug: 'adeola',
-        status: 'PROFILE_CREATED',
+        status: 'ACTIVE',
         user: { name: 'Adeola Johnson' },
       });
 
@@ -230,7 +231,7 @@ describe('CreatorsService', () => {
           userId: 'user-1',
           creatorName: 'Adeola Johnson',
           slug: 'adeola',
-          status: 'PROFILE_CREATED',
+          status: 'ACTIVE',
           kycStatus: 'NOT_SUBMITTED',
         },
         include: {
@@ -672,6 +673,83 @@ describe('CreatorsService', () => {
       });
       expect(prisma.creatorProfile.update).toHaveBeenCalled();
       expect(res.creatorName).toBe('New Name');
+    });
+
+    describe('slug', () => {
+      const own = { id: 'creator-1', userId: 'user-1', slug: 'oldname' };
+
+      it('updates name and slug together', async () => {
+        prisma.creatorProfile.findUnique
+          .mockResolvedValueOnce(own) // the creator's own profile
+          .mockResolvedValueOnce(null) // no one has the new slug
+          .mockResolvedValueOnce({ ...own, slug: 'newname' }); // findByUserId
+
+        await service.updateProfile('user-1', {
+          creatorName: 'New Name',
+          slug: '@NewName',
+        });
+
+        expect(prisma.creatorProfile.update).toHaveBeenCalledWith({
+          where: { id: 'creator-1' },
+          data: { creatorName: 'New Name', slug: 'newname' },
+        });
+        expect(prisma.user.update).toHaveBeenCalledWith({
+          where: { id: 'user-1' },
+          data: { name: 'New Name' },
+        });
+      });
+
+      it('rejects a slug another creator has, and writes nothing', async () => {
+        prisma.creatorProfile.findUnique
+          .mockResolvedValueOnce(own)
+          .mockResolvedValueOnce({ userId: 'user-2' });
+
+        await expect(
+          service.updateProfile('user-1', {
+            creatorName: 'New Name',
+            slug: 'taken',
+          }),
+        ).rejects.toThrow(ConflictException);
+        expect(prisma.creatorProfile.update).not.toHaveBeenCalled();
+        expect(prisma.user.update).not.toHaveBeenCalled();
+      });
+
+      it('turns a unique-index race into a conflict', async () => {
+        prisma.creatorProfile.findUnique
+          .mockResolvedValueOnce(own)
+          .mockResolvedValueOnce(null);
+        prisma.creatorProfile.update.mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError('dup', {
+            code: 'P2002',
+            clientVersion: 'test',
+          }),
+        );
+
+        await expect(
+          service.updateProfile('user-1', { slug: 'racey' }),
+        ).rejects.toThrow(ConflictException);
+      });
+
+      it('leaves a slug that is unchanged alone', async () => {
+        prisma.creatorProfile.findUnique
+          .mockResolvedValueOnce(own)
+          .mockResolvedValueOnce(own);
+
+        await service.updateProfile('user-1', { slug: 'OldName' });
+
+        expect(prisma.creatorProfile.update).not.toHaveBeenCalled();
+      });
+
+      it.each(['ab', 'has space', 'admin', 'x'.repeat(31)])(
+        'rejects the invalid or reserved slug %p',
+        async (slug) => {
+          prisma.creatorProfile.findUnique.mockResolvedValueOnce(own);
+          await expect(
+            service.updateProfile('user-1', { slug }),
+          ).rejects.toThrow(BadRequestException);
+          expect(prisma.creatorProfile.update).not.toHaveBeenCalled();
+        },
+      );
     });
   });
 

@@ -372,21 +372,9 @@ export class CreatorsService {
     return creator;
   }
 
-  async onboardCreator(userId: string, dto: OnboardCreatorDto) {
-    // Reject a bad link before anything is created.
-    const socialLinks = this.toValidLinks(dto.socialLinks ?? []);
-    // 1. Resolve Creator Name
-    const creatorName = (
-      dto.creatorName ||
-      (dto as any).displayName ||
-      ''
-    ).trim();
-    if (!creatorName) {
-      throw new BadRequestException('Creator name is required');
-    }
-
-    // 2. Resolve Slug
-    const rawSlug = (dto.slug || '').trim();
+  /** Cleans a slug the way a user types it (handle, URL or bare) and validates it. */
+  private parseSlug(raw: string | undefined): string {
+    const rawSlug = (raw || '').trim();
     if (!rawSlug) {
       throw new BadRequestException('Slug is required');
     }
@@ -415,6 +403,25 @@ export class CreatorsService {
     if (CreatorsService.RESERVED_SLUGS.has(cleanSlug)) {
       throw new BadRequestException('This slug is reserved and cannot be used');
     }
+
+    return cleanSlug;
+  }
+
+  async onboardCreator(userId: string, dto: OnboardCreatorDto) {
+    // Reject a bad link before anything is created.
+    const socialLinks = this.toValidLinks(dto.socialLinks ?? []);
+    // 1. Resolve Creator Name
+    const creatorName = (
+      dto.creatorName ||
+      (dto as any).displayName ||
+      ''
+    ).trim();
+    if (!creatorName) {
+      throw new BadRequestException('Creator name is required');
+    }
+
+    // 2. Resolve Slug
+    const cleanSlug = this.parseSlug(dto.slug);
 
     // 3. Ensure uniqueness
     const existingTaken = await this.prisma.creatorProfile.findUnique({
@@ -450,7 +457,7 @@ export class CreatorsService {
           slug: cleanSlug,
           status:
             existingProfile.status === 'REGISTERED'
-              ? 'PROFILE_CREATED'
+              ? 'ACTIVE'
               : existingProfile.status,
         },
         include: {
@@ -484,7 +491,7 @@ export class CreatorsService {
           userId,
           creatorName,
           slug: cleanSlug,
-          status: 'PROFILE_CREATED',
+          status: 'ACTIVE',
           kycStatus: 'NOT_SUBMITTED',
         },
         include: {
@@ -675,6 +682,7 @@ export class CreatorsService {
       throw new NotFoundException('Creator profile not found');
     }
 
+    // Validate everything before writing anything.
     const data: Record<string, any> = {};
 
     if (dto.creatorName !== undefined) {
@@ -683,12 +691,6 @@ export class CreatorsService {
         throw new BadRequestException('Creator name cannot be empty');
       }
       data.creatorName = name;
-
-      // Keep the user.name in sync
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { name },
-      });
     }
 
     if (dto.bio !== undefined) {
@@ -699,14 +701,48 @@ export class CreatorsService {
       data.bio = bio || null;
     }
 
+    if (dto.slug !== undefined) {
+      const slug = this.parseSlug(dto.slug);
+      if (slug !== profile.slug) {
+        const taken = await this.prisma.creatorProfile.findUnique({
+          where: { slug },
+          select: { userId: true },
+        });
+        if (taken && taken.userId !== userId) {
+          throw new ConflictException('Slug is already taken');
+        }
+        data.slug = slug;
+      }
+    }
+
     if (Object.keys(data).length === 0) {
       return this.findByUserId(userId);
     }
 
-    await this.prisma.creatorProfile.update({
-      where: { id: profile.id },
-      data,
-    });
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.creatorProfile.update({
+          where: { id: profile.id },
+          data,
+        });
+        // Keep the user.name in sync
+        if (data.creatorName !== undefined) {
+          await tx.user.update({
+            where: { id: userId },
+            data: { name: data.creatorName },
+          });
+        }
+      });
+    } catch (err) {
+      // Two creators claiming the same slug at once: the unique index decides.
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        throw new ConflictException('Slug is already taken');
+      }
+      throw err;
+    }
 
     return this.findByUserId(userId);
   }

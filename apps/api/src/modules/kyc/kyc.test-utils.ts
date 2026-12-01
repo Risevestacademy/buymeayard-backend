@@ -79,7 +79,7 @@ export class FakePrisma {
       id: id('creator'),
       userId: user.id,
       slug: 'mariam',
-      status: 'PROFILE_CREATED',
+      status: 'ACTIVE',
       kycStatus: 'NOT_SUBMITTED',
       kycVerifiedAt: null,
       kycBlockedAt: null,

@@ -8,12 +8,7 @@ import { PrismaService } from '../../../infrastructure/database/prisma.service';
 import { AuditLogService } from '../../analytics/audit-log.service';
 import { ErrorCodes } from '../../../common/errors/error-codes';
 import { buildPagination } from '../../../common/utils/pagination.util';
-import {
-  CreatorStatus,
-  KycStatus,
-  UserRole,
-  UserStatus,
-} from '@buymeayard/types';
+import { CreatorStatus, UserRole, UserStatus } from '@buymeayard/types';
 import { AdminSetUserStatusDto, AdminUsersQueryDto } from './admin-users.dto';
 
 const USER_LIST_SELECT = {
@@ -123,7 +118,7 @@ export class AdminUsersService {
         status: true,
         roles: { select: { role: { select: { name: true } } } },
         creatorProfile: {
-          select: { id: true, kycStatus: true, kycBlockedAt: true },
+          select: { id: true },
         },
       },
     });
@@ -146,9 +141,7 @@ export class AdminUsersService {
         const creator = user.creatorProfile;
         const creatorStatus =
           dto.status === UserStatus.ACTIVE
-            ? creator.kycStatus === KycStatus.VERIFIED && !creator.kycBlockedAt
-              ? CreatorStatus.ACTIVE
-              : CreatorStatus.PROFILE_CREATED
+            ? CreatorStatus.ACTIVE
             : dto.status === UserStatus.BANNED
               ? CreatorStatus.BANNED
               : CreatorStatus.SUSPENDED;
