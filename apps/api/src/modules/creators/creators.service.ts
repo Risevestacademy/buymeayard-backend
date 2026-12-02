@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   Inject,
   Optional,
   NotFoundException,
@@ -21,6 +22,8 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { USER_EVENTS } from '../analytics/events/user.events';
 
 const PENDING_CONTRIBUTION_WINDOW_MS = 60 * 60 * 1000;
+/** Platform and Better Auth provider id of a connected YouTube channel. */
+const YOUTUBE = 'youtube';
 import { ErrorCodes } from '../../common/errors/error-codes';
 import { OnboardCreatorDto } from './dto/onboard-creator.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -51,6 +54,8 @@ import {
   DashboardContributionsListResponseDto,
 } from './dto/creator-dashboard.dto';
 import { Prisma } from '@prisma/client';
+import { readOAuthToken } from '../auth/oauth-token.util';
+import { revokeGoogleToken } from '../auth/google-revoke.util';
 import { creatorMessage } from '../supports/utils/support-visibility.util';
 import { buildPagination } from '../../common/utils/pagination.util';
 
@@ -65,6 +70,8 @@ type ContributionRow = Prisma.SupportGetPayload<{
 
 @Injectable()
 export class CreatorsService {
+  private readonly logger = new Logger(CreatorsService.name);
+
   private readonly ledger: LedgerService;
 
   constructor(
@@ -649,13 +656,59 @@ export class CreatorsService {
       });
     }
 
+    // A connected YouTube link that is no longer kept (removed, or replaced by
+    // a typed one) ends the connection: its tokens are deleted and revoked.
+    const youtubeDropped =
+      connected.some((c) => c.platform === YOUTUBE) &&
+      !kept.some((k) => k.platform === YOUTUBE);
+    const grants = youtubeDropped ? await this.youtubeGrants(userId) : [];
+
     await this.prisma.$transaction(async (tx) => {
       await tx.creatorSocialLink.deleteMany({ where: { creatorId } });
       await tx.creatorSocialLink.createMany({
         data: [...kept, ...typed].map((l) => ({ creatorId, ...l })),
       });
+      if (youtubeDropped) {
+        await tx.authAccount.deleteMany({
+          where: { userId, providerId: YOUTUBE },
+        });
+      }
     });
+    await this.revokeGrants(grants);
     return this.getSocialLinks(userId);
+  }
+
+  /**
+   * The token to revoke for each stored YouTube connection: the refresh token
+   * (which ends the whole grant), or the access token when there is none.
+   * Read before the rows are deleted.
+   */
+  private async youtubeGrants(userId: string): Promise<string[]> {
+    const accounts = await this.prisma.authAccount.findMany({
+      where: { userId, providerId: YOUTUBE },
+      select: { accessToken: true, refreshToken: true },
+    });
+    const tokens = await Promise.all(
+      accounts.map(
+        async (a) =>
+          (await readOAuthToken(a.refreshToken)) ??
+          (await readOAuthToken(a.accessToken)),
+      ),
+    );
+    return tokens.filter((t): t is string => !!t);
+  }
+
+  /** Best effort: a failed revoke is logged and never blocks the disconnect. */
+  private async revokeGrants(tokens: string[]) {
+    await Promise.all(
+      tokens.map((token) =>
+        revokeGoogleToken(token).catch((err) =>
+          this.logger.warn(
+            `YouTube token revoke failed: ${err instanceof Error ? err.message : err}`,
+          ),
+        ),
+      ),
+    );
   }
 
   async deleteSocialLink(userId: string, platformInput: string) {
@@ -666,6 +719,20 @@ export class CreatorsService {
         code: ErrorCodes.VALIDATION_ERROR,
         message: `"${platformInput}" is not a supported platform`,
       });
+    }
+    if (platform === YOUTUBE) {
+      // Disconnecting YouTube also removes and revokes the stored Google tokens.
+      const grants = await this.youtubeGrants(userId);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.creatorSocialLink.deleteMany({
+          where: { creatorId, platform },
+        });
+        await tx.authAccount.deleteMany({
+          where: { userId, providerId: YOUTUBE },
+        });
+      });
+      await this.revokeGrants(grants);
+      return this.getSocialLinks(userId);
     }
     await this.prisma.creatorSocialLink.deleteMany({
       where: { creatorId, platform },
