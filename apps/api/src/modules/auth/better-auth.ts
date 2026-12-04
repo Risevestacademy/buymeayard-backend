@@ -3,6 +3,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { bearer, genericOAuth } from 'better-auth/plugins';
 import { syncSocialLink } from './social-link-sync';
 import { fetchYoutubeChannel } from './youtube-channel';
+import { readOAuthToken, resolveAuthSecret } from './oauth-token.util';
 import { PrismaClient } from '@prisma/client';
 import * as nodemailer from 'nodemailer';
 import { renderEmailTemplate } from './email-templates/render-email-template';
@@ -251,6 +252,18 @@ export function createBetterAuth(
     }
   };
 
+  const authSecret = resolveAuthSecret(options?.secret);
+
+  /** Database hooks see the stored (encrypted) row; syncing needs the real token. */
+  const withPlainToken = async <T extends { accessToken?: string | null }>(
+    account: T,
+  ): Promise<T> => ({
+    ...account,
+    accessToken: await readOAuthToken(account.accessToken, {
+      secret: authSecret,
+    }),
+  });
+
   return betterAuth({
     trustedOrigins: [
       'http://localhost:3000',
@@ -284,6 +297,10 @@ export function createBetterAuth(
     account: {
       modelName: 'authAccount',
       skipStateCookieCheck: true,
+      // Access and refresh tokens (YouTube and the other connected accounts)
+      // are stored encrypted with the auth secret. Hooks below see the row as
+      // stored, so they decrypt before using a token.
+      encryptOAuthTokens: true,
       accountLinking: {
         enabled: true,
         // youtube is connect-only and returns no email, so trusting it cannot
@@ -301,10 +318,7 @@ export function createBetterAuth(
         process.env.FRONTEND_URL ||
         undefined,
     },
-    secret:
-      options?.secret ||
-      process.env.BETTER_AUTH_SECRET ||
-      'super-secret-minimum-32-chars-key-for-development-change-me',
+    secret: authSecret,
     baseURL: baseUrl,
     basePath: '/api/v1/auth',
     socialProviders: {
@@ -642,13 +656,13 @@ export function createBetterAuth(
       account: {
         create: {
           after: async (account) => {
-            await syncSocialLink(prisma, account);
+            await syncSocialLink(prisma, await withPlainToken(account));
           },
         },
         update: {
           after: async (account) => {
             if (account?.userId && account.providerId) {
-              await syncSocialLink(prisma, account);
+              await syncSocialLink(prisma, await withPlainToken(account));
             }
           },
         },

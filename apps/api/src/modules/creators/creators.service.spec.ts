@@ -5,7 +5,19 @@ import {
 } from '@nestjs/common';
 import { CreatorsService } from './creators.service';
 import { Prisma } from '@prisma/client';
+import { readOAuthToken } from '../auth/oauth-token.util';
+import { revokeGoogleToken } from '../auth/google-revoke.util';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
+
+jest.mock('../auth/oauth-token.util', () => ({
+  // Stored tokens are encrypted; the fake "decrypts" by stripping a prefix.
+  readOAuthToken: jest.fn(async (t?: string | null) =>
+    t ? t.replace(/^enc:/, '') : null,
+  ),
+}));
+jest.mock('../auth/google-revoke.util', () => ({
+  revokeGoogleToken: jest.fn().mockResolvedValue(true),
+}));
 
 describe('CreatorsService', () => {
   let service: CreatorsService;
@@ -42,6 +54,7 @@ describe('CreatorsService', () => {
     };
     authAccount: {
       findMany: jest.Mock;
+      deleteMany: jest.Mock;
     };
     material: {
       findMany: jest.Mock;
@@ -121,6 +134,7 @@ describe('CreatorsService', () => {
       },
       authAccount: {
         findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       material: {
         findMany: jest.fn(),
@@ -607,6 +621,187 @@ describe('CreatorsService', () => {
       await expect(
         service.deleteSocialLink('user-1', 'linkedin'),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    describe('YouTube disconnect', () => {
+      const tokens = {
+        accessToken: 'enc:access-1',
+        refreshToken: 'enc:refresh-1',
+      };
+
+      beforeEach(() => {
+        (revokeGoogleToken as jest.Mock).mockClear();
+        (revokeGoogleToken as jest.Mock).mockResolvedValue(true);
+        (readOAuthToken as jest.Mock).mockClear();
+      });
+
+      it('deletes the link and the stored tokens, and revokes the grant', async () => {
+        prisma.authAccount.findMany.mockResolvedValue([tokens]);
+
+        await service.deleteSocialLink('user-1', 'youtube');
+
+        expect(prisma.creatorSocialLink.deleteMany).toHaveBeenCalledWith({
+          where: { creatorId: 'creator-1', platform: 'youtube' },
+        });
+        expect(prisma.authAccount.deleteMany).toHaveBeenCalledWith({
+          where: { userId: 'user-1', providerId: 'youtube' },
+        });
+        // The refresh token is revoked, decrypted.
+        expect(revokeGoogleToken).toHaveBeenCalledTimes(1);
+        expect(revokeGoogleToken).toHaveBeenCalledWith('refresh-1');
+      });
+
+      it('falls back to the access token when there is no refresh token', async () => {
+        prisma.authAccount.findMany.mockResolvedValue([
+          { accessToken: 'enc:access-1', refreshToken: null },
+        ]);
+
+        await service.deleteSocialLink('user-1', 'youtube');
+
+        expect(revokeGoogleToken).toHaveBeenCalledWith('access-1');
+        expect(prisma.authAccount.deleteMany).toHaveBeenCalled();
+      });
+
+      it('still deletes everything when there is nothing to revoke', async () => {
+        prisma.authAccount.findMany.mockResolvedValue([]);
+
+        await service.deleteSocialLink('user-1', 'youtube');
+
+        expect(revokeGoogleToken).not.toHaveBeenCalled();
+        expect(prisma.authAccount.deleteMany).toHaveBeenCalledWith({
+          where: { userId: 'user-1', providerId: 'youtube' },
+        });
+      });
+
+      it('reads the tokens before the rows are deleted', async () => {
+        const order: string[] = [];
+        prisma.authAccount.findMany.mockImplementation(async () => {
+          order.push('read');
+          return [tokens];
+        });
+        prisma.authAccount.deleteMany.mockImplementation(async () => {
+          order.push('delete');
+          return { count: 1 };
+        });
+        (revokeGoogleToken as jest.Mock).mockImplementation(async () => {
+          order.push('revoke');
+          return true;
+        });
+
+        await service.deleteSocialLink('user-1', 'youtube');
+
+        expect(order).toEqual(['read', 'delete', 'revoke']);
+      });
+
+      it.each([
+        ['a rejected revoke', () => Promise.reject(new Error('google down'))],
+        ['a revoke that reports failure', () => Promise.resolve(false)],
+      ])('does not block deletion on %s', async (_label, result) => {
+        prisma.authAccount.findMany.mockResolvedValue([tokens]);
+        (revokeGoogleToken as jest.Mock).mockImplementation(result);
+
+        await expect(
+          service.deleteSocialLink('user-1', 'youtube'),
+        ).resolves.not.toThrow();
+
+        expect(prisma.creatorSocialLink.deleteMany).toHaveBeenCalled();
+        expect(prisma.authAccount.deleteMany).toHaveBeenCalledWith({
+          where: { userId: 'user-1', providerId: 'youtube' },
+        });
+      });
+
+      it('leaves other platforms alone: no token lookup, delete or revoke', async () => {
+        await service.deleteSocialLink('user-1', 'instagram');
+        await service.deleteSocialLink('user-1', 'Twitter');
+
+        expect(prisma.authAccount.findMany).not.toHaveBeenCalled();
+        expect(prisma.authAccount.deleteMany).not.toHaveBeenCalled();
+        expect(revokeGoogleToken).not.toHaveBeenCalled();
+      });
+
+      describe('when the links are replaced in bulk', () => {
+        const connectedYoutube = {
+          platform: 'youtube',
+          url: 'https://youtube.com/@ada',
+          verified: true,
+        };
+
+        it('deletes and revokes the grant when the connected YouTube link is dropped', async () => {
+          prisma.creatorSocialLink.findMany.mockResolvedValueOnce([
+            connectedYoutube,
+          ]);
+          prisma.authAccount.findMany.mockResolvedValue([tokens]);
+
+          await service.saveSocialLinks('user-1', {
+            links: [{ platform: 'instagram', url: '@ada' }],
+          });
+
+          expect(prisma.authAccount.deleteMany).toHaveBeenCalledWith({
+            where: { userId: 'user-1', providerId: 'youtube' },
+          });
+          expect(revokeGoogleToken).toHaveBeenCalledWith('refresh-1');
+        });
+
+        it('treats replacing it with a typed YouTube link as a disconnect', async () => {
+          prisma.creatorSocialLink.findMany.mockResolvedValueOnce([
+            connectedYoutube,
+          ]);
+          prisma.authAccount.findMany.mockResolvedValue([tokens]);
+
+          await service.saveSocialLinks('user-1', {
+            links: [{ platform: 'youtube', url: 'https://youtube.com/@other' }],
+          });
+
+          expect(prisma.authAccount.deleteMany).toHaveBeenCalled();
+          expect(revokeGoogleToken).toHaveBeenCalled();
+        });
+
+        it('keeps the connection when the YouTube link is sent back unchanged', async () => {
+          prisma.creatorSocialLink.findMany.mockResolvedValueOnce([
+            connectedYoutube,
+          ]);
+
+          await service.saveSocialLinks('user-1', {
+            links: [{ platform: 'youtube', url: 'https://youtube.com/@ada' }],
+          });
+
+          expect(prisma.authAccount.findMany).not.toHaveBeenCalled();
+          expect(prisma.authAccount.deleteMany).not.toHaveBeenCalled();
+          expect(revokeGoogleToken).not.toHaveBeenCalled();
+        });
+
+        it('does not touch tokens when another platform is dropped', async () => {
+          prisma.creatorSocialLink.findMany.mockResolvedValueOnce([
+            {
+              platform: 'discord',
+              url: 'https://discord.com/users/1',
+              verified: true,
+            },
+          ]);
+
+          await service.saveSocialLinks('user-1', { links: [] });
+
+          expect(prisma.authAccount.deleteMany).not.toHaveBeenCalled();
+          expect(revokeGoogleToken).not.toHaveBeenCalled();
+        });
+
+        it('still saves the links when the revoke fails', async () => {
+          prisma.creatorSocialLink.findMany.mockResolvedValueOnce([
+            connectedYoutube,
+          ]);
+          prisma.authAccount.findMany.mockResolvedValue([tokens]);
+          (revokeGoogleToken as jest.Mock).mockRejectedValue(
+            new Error('google down'),
+          );
+
+          await expect(
+            service.saveSocialLinks('user-1', { links: [] }),
+          ).resolves.toBeDefined();
+
+          expect(prisma.creatorSocialLink.createMany).toHaveBeenCalled();
+          expect(prisma.authAccount.deleteMany).toHaveBeenCalled();
+        });
+      });
     });
 
     it('rejects a bad onboarding link before creating anything', async () => {
