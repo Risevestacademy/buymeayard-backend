@@ -989,6 +989,174 @@ describe('CreatorsService', () => {
     });
   });
 
+  describe('default theme on onboarding', () => {
+    const onboard = () => {
+      prisma.creatorProfile.findUnique
+        .mockResolvedValueOnce(null) // slug is free
+        .mockResolvedValueOnce(null) // no profile yet
+        .mockResolvedValueOnce({
+          id: 'creator-1',
+          userId: 'user-1',
+          slug: 'adeola',
+          socialLinks: [],
+          materials: [],
+          user: { name: 'Adeola Johnson' },
+        });
+      prisma.creatorProfile.create.mockResolvedValue({
+        id: 'creator-1',
+        userId: 'user-1',
+        slug: 'adeola',
+        user: { name: 'Adeola Johnson' },
+      });
+      return service.onboardCreator('user-1', {
+        creatorName: 'Adeola Johnson',
+        slug: 'adeola',
+      });
+    };
+
+    it('starts a new creator on Ankara and puts it on their menu', async () => {
+      const ankara = {
+        id: 'mat-ankara',
+        name: 'Ankara',
+        defaultPrice: 100000,
+        currency: 'NGN',
+      };
+      prisma.material.findFirst.mockResolvedValue(ankara);
+      prisma.creatorMaterial.upsert.mockResolvedValue({ id: 'cm-1' });
+
+      await onboard();
+
+      expect(prisma.material.findFirst).toHaveBeenCalledWith({
+        where: { slug: 'ankara', creatorId: null, status: 'ACTIVE' },
+      });
+      expect(prisma.creatorMaterial.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            creatorId: 'creator-1',
+            materialId: 'mat-ankara',
+            price: 100000,
+          }),
+        }),
+      );
+      expect(prisma.creatorProfile.update).toHaveBeenCalledWith({
+        where: { id: 'creator-1' },
+        data: { themeMaterialId: 'mat-ankara' },
+      });
+    });
+
+    it('falls back to the first platform material when Ankara is missing', async () => {
+      prisma.material.findFirst
+        .mockResolvedValueOnce(null) // no Ankara
+        .mockResolvedValueOnce({
+          id: 'mat-lace',
+          name: 'Lace',
+          defaultPrice: 100000,
+          currency: 'NGN',
+        }) // first platform material
+        .mockResolvedValueOnce({
+          id: 'mat-lace',
+          name: 'Lace',
+          defaultPrice: 100000,
+          currency: 'NGN',
+        }); // looked up again to add it to the menu
+      prisma.creatorMaterial.upsert.mockResolvedValue({ id: 'cm-1' });
+
+      await onboard();
+
+      expect(prisma.creatorProfile.update).toHaveBeenCalledWith({
+        where: { id: 'creator-1' },
+        data: { themeMaterialId: 'mat-lace' },
+      });
+    });
+
+    it('does not fail onboarding when no platform materials exist', async () => {
+      prisma.material.findFirst.mockResolvedValue(null);
+
+      await expect(onboard()).resolves.toBeDefined();
+
+      expect(prisma.creatorMaterial.upsert).not.toHaveBeenCalled();
+      expect(prisma.creatorProfile.update).not.toHaveBeenCalled();
+    });
+
+    it('does not fail onboarding when saving the theme errors', async () => {
+      prisma.material.findFirst.mockResolvedValue({
+        id: 'mat-ankara',
+        name: 'Ankara',
+        defaultPrice: 100000,
+        currency: 'NGN',
+      });
+      prisma.creatorMaterial.upsert.mockRejectedValue(new Error('db down'));
+
+      await expect(onboard()).resolves.toBeDefined();
+    });
+
+    it('leaves a creator who already has a theme alone', async () => {
+      prisma.creatorProfile.findUnique
+        .mockResolvedValueOnce({
+          id: 'creator-1',
+          userId: 'user-1',
+          slug: 'adeola',
+          status: 'REGISTERED',
+        }) // slug check finds their own profile
+        .mockResolvedValueOnce({
+          id: 'creator-1',
+          userId: 'user-1',
+          slug: 'adeola',
+          status: 'REGISTERED',
+        })
+        .mockResolvedValueOnce({
+          id: 'creator-1',
+          socialLinks: [],
+          materials: [],
+          user: { name: 'Adeola Johnson' },
+        });
+      prisma.creatorProfile.update.mockResolvedValue({
+        id: 'creator-1',
+        userId: 'user-1',
+        slug: 'adeola',
+        themeMaterialId: 'mat-adire',
+        user: { name: 'Adeola Johnson' },
+      });
+
+      await service.onboardCreator('user-1', {
+        creatorName: 'Adeola Johnson',
+        slug: 'adeola',
+      });
+
+      expect(prisma.creatorMaterial.upsert).not.toHaveBeenCalled();
+    });
+
+    it('does not touch the theme when an active creator re-submits onboarding', async () => {
+      const existing = {
+        id: 'creator-1',
+        userId: 'user-1',
+        slug: 'adeola',
+        status: 'ACTIVE',
+      };
+      prisma.creatorProfile.findUnique
+        .mockResolvedValueOnce(existing)
+        .mockResolvedValueOnce(existing)
+        .mockResolvedValueOnce({
+          ...existing,
+          socialLinks: [],
+          materials: [],
+          user: { name: 'Adeola Johnson' },
+        });
+      prisma.creatorProfile.update.mockResolvedValue({
+        ...existing,
+        user: { name: 'Adeola Johnson' },
+      });
+
+      await service.onboardCreator('user-1', {
+        creatorName: 'Adeola Johnson',
+        slug: 'adeola',
+      });
+
+      expect(prisma.material.findFirst).not.toHaveBeenCalled();
+      expect(prisma.creatorMaterial.upsert).not.toHaveBeenCalled();
+    });
+  });
+
   describe('material thumbnail override', () => {
     const file = { buffer: Buffer.from('img') } as Express.Multer.File;
 
@@ -1029,6 +1197,51 @@ describe('CreatorsService', () => {
         service.uploadMaterialThumbnail('user-1', 'mat-9', file),
       ).rejects.toThrow(NotFoundException);
       expect(storage.uploadFile).not.toHaveBeenCalled();
+    });
+
+    it('adds the theme fabric to the menu when its row is missing', async () => {
+      prisma.creatorProfile.findUnique.mockResolvedValue({
+        id: 'creator-1',
+        themeMaterialId: 'mat-theme',
+      });
+      prisma.creatorMaterial.findUnique.mockResolvedValue(null);
+      prisma.material.findFirst.mockResolvedValue({
+        id: 'mat-theme',
+        name: 'Ankara',
+        defaultPrice: 100000,
+        currency: 'NGN',
+      });
+      prisma.creatorMaterial.upsert.mockResolvedValue({ id: 'cm-new' });
+      storage.uploadFile.mockResolvedValue({ secureUrl: 'https://cdn/x.jpg' });
+
+      await service.uploadMaterialThumbnail('user-1', 'mat-theme', file);
+
+      expect(prisma.creatorMaterial.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: expect.objectContaining({
+            creatorId: 'creator-1',
+            materialId: 'mat-theme',
+            price: 100000,
+            status: 'ACTIVE',
+          }),
+        }),
+      );
+      expect(prisma.creatorMaterial.update).toHaveBeenCalledWith({
+        where: { id: 'cm-new' },
+        data: { customThumbnailUrl: 'https://cdn/x.jpg' },
+      });
+    });
+
+    it('still refuses a material that is not the theme and has no row', async () => {
+      prisma.creatorProfile.findUnique.mockResolvedValue({
+        id: 'creator-1',
+        themeMaterialId: 'mat-theme',
+      });
+      prisma.creatorMaterial.findUnique.mockResolvedValue(null);
+      await expect(
+        service.uploadMaterialThumbnail('user-1', 'mat-other', file),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.creatorMaterial.upsert).not.toHaveBeenCalled();
     });
 
     it('clears the override and removes the stored image on reset', async () => {
