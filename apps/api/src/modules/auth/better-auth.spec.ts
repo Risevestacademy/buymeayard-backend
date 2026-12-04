@@ -9,6 +9,19 @@ import { USER_EVENTS } from '../analytics/events/user.events';
 import { betterAuth } from 'better-auth';
 import { genericOAuth } from 'better-auth/plugins';
 import * as crypto from 'crypto';
+import { syncSocialLink } from './social-link-sync';
+import { readOAuthToken } from './oauth-token.util';
+
+jest.mock('./social-link-sync', () => ({
+  ...jest.requireActual('./social-link-sync'),
+  syncSocialLink: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('./oauth-token.util', () => ({
+  ...jest.requireActual('./oauth-token.util'),
+  readOAuthToken: jest.fn(async (t?: string | null) =>
+    t ? t.replace(/^enc:/, '') : null,
+  ),
+}));
 
 jest.mock('better-auth', () => ({
   betterAuth: jest.fn((config) => ({
@@ -78,6 +91,74 @@ describe('createBetterAuth', () => {
       expect(youtube.scopes).toEqual([
         'https://www.googleapis.com/auth/youtube.readonly',
       ]);
+    });
+  });
+
+  describe('OAuth token encryption', () => {
+    it('stores access and refresh tokens encrypted', () => {
+      createBetterAuth(mockPrisma, mockEventEmitter);
+      const config = (betterAuth as jest.Mock).mock.calls[0][0];
+      expect(config.account.encryptOAuthTokens).toBe(true);
+    });
+
+    it('syncs a connected account with the decrypted token on create', async () => {
+      createBetterAuth(mockPrisma, mockEventEmitter);
+      const config = (betterAuth as jest.Mock).mock.calls[0][0];
+
+      await config.databaseHooks.account.create.after({
+        userId: 'u1',
+        providerId: 'youtube',
+        accountId: 'UC1',
+        accessToken: 'enc:ya29.token',
+      });
+
+      expect(readOAuthToken).toHaveBeenCalledWith(
+        'enc:ya29.token',
+        expect.objectContaining({ secret: expect.any(String) }),
+      );
+      expect(syncSocialLink).toHaveBeenCalledWith(
+        mockPrisma,
+        expect.objectContaining({
+          providerId: 'youtube',
+          accessToken: 'ya29.token',
+        }),
+      );
+    });
+
+    it('syncs with the decrypted token when the account is refreshed', async () => {
+      createBetterAuth(mockPrisma, mockEventEmitter);
+      const config = (betterAuth as jest.Mock).mock.calls[0][0];
+
+      await config.databaseHooks.account.update.after({
+        userId: 'u1',
+        providerId: 'youtube',
+        accountId: 'UC1',
+        accessToken: 'enc:ya29.fresh',
+      });
+
+      expect(syncSocialLink).toHaveBeenCalledWith(
+        mockPrisma,
+        expect.objectContaining({ accessToken: 'ya29.fresh' }),
+      );
+    });
+
+    it('decrypts with the same secret Better Auth encrypts with', async () => {
+      createBetterAuth(mockPrisma, mockEventEmitter, {
+        secret: 'explicit-secret-explicit-secret-123456',
+      });
+      const config = (betterAuth as jest.Mock).mock.calls[0][0];
+      expect(config.secret).toBe('explicit-secret-explicit-secret-123456');
+
+      await config.databaseHooks.account.create.after({
+        userId: 'u1',
+        providerId: 'youtube',
+        accountId: 'UC1',
+        accessToken: 'enc:x',
+      });
+
+      expect(readOAuthToken).toHaveBeenCalledWith('enc:x', {
+        secret: 'explicit-secret-explicit-secret-123456',
+      });
     });
   });
 
