@@ -26,8 +26,15 @@ describe('SettingsService', () => {
       creatorProfile: {
         update: jest.fn(),
       },
+      creatorSocialLink: {
+        deleteMany: jest.fn(),
+      },
+      pushToken: {
+        deleteMany: jest.fn(),
+      },
       authAccount: {
         findMany: jest.fn(),
+        deleteMany: jest.fn(),
         delete: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
@@ -293,7 +300,7 @@ describe('SettingsService', () => {
       });
     });
 
-    it('successfully deactivates user, unpublishes profile, and clears sessions', async () => {
+    it('deactivates the account and releases the email, slug and sign-in methods', async () => {
       prisma.user.findUnique.mockResolvedValue({
         id: 'usr_1',
         email: 'david@example.com',
@@ -315,14 +322,57 @@ describe('SettingsService', () => {
       expect(res.success).toBe(true);
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'usr_1' },
-        data: { status: 'DEACTIVATED' },
+        data: {
+          status: 'DEACTIVATED',
+          email: 'deleted+usr_1@deleted.invalid',
+          emailVerified: false,
+          name: null,
+          image: null,
+        },
       });
       expect(prisma.creatorProfile.update).toHaveBeenCalledWith({
         where: { id: 'crt_1' },
-        data: { status: 'DEACTIVATED', isPublished: false },
+        data: {
+          status: 'DEACTIVATED',
+          isPublished: false,
+          slug: 'deleted-crt_1',
+          creatorName: null,
+          bio: null,
+          avatarUrl: null,
+          thankYouMessage: null,
+        },
+      });
+      expect(prisma.creatorSocialLink.deleteMany).toHaveBeenCalledWith({
+        where: { creatorId: 'crt_1' },
+      });
+      // Google, password and connected YouTube sign-ins all go, so a later
+      // Google sign-in cannot find this user again
+      expect(prisma.authAccount.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'usr_1' },
       });
       expect(prisma.session.deleteMany).toHaveBeenCalledWith({
         where: { userId: 'usr_1' },
+      });
+      expect(prisma.pushToken.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'usr_1' },
+      });
+    });
+
+    it('deletes an account that has no creator profile', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'usr_2',
+        email: 'ada@example.com',
+        status: 'ACTIVE',
+        accounts: [{ providerId: 'google' }],
+        creatorProfile: null,
+      });
+
+      const res = await service.deleteAccount('usr_2', {});
+
+      expect(res.success).toBe(true);
+      expect(prisma.creatorProfile.update).not.toHaveBeenCalled();
+      expect(prisma.authAccount.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'usr_2' },
       });
     });
   });
