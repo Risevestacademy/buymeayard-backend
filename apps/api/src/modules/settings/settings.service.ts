@@ -36,6 +36,10 @@ import {
   resolveLocationFromIp,
 } from '../../common/utils/session-parser.util';
 
+/** What a deleted account's email and slug become, so they can be reused. */
+const deletedEmail = (userId: string) => `deleted+${userId}@deleted.invalid`;
+const deletedSlug = (creatorId: string) => `deleted-${creatorId}`;
+
 @Injectable()
 export class SettingsService {
   constructor(
@@ -285,29 +289,48 @@ export class SettingsService {
       }
     }
 
-    // Execute atomic deactivation and purge sessions
+    // Execute atomic deactivation and release the person's identity. The user
+    // and creator rows stay (payments, payouts and the ledger point at them),
+    // but nothing that identifies the person or lets them sign in is kept, so
+    // signing up again with the same email or Google account starts fresh.
     await this.prisma.$transaction(async (tx) => {
-      // 1. Mark User DEACTIVATED
+      // 1. Mark User DEACTIVATED and free the email address
       await tx.user.update({
         where: { id: userId },
-        data: { status: 'DEACTIVATED' },
+        data: {
+          status: 'DEACTIVATED',
+          email: deletedEmail(userId),
+          emailVerified: false,
+          name: null,
+          image: null,
+        },
       });
 
-      // 2. Mark CreatorProfile DEACTIVATED and unpublish
+      // 2. Mark CreatorProfile DEACTIVATED, unpublish, clear the public page
+      //    and free the slug
       if (user.creatorProfile) {
         await tx.creatorProfile.update({
           where: { id: user.creatorProfile.id },
           data: {
             status: 'DEACTIVATED',
             isPublished: false,
+            slug: deletedSlug(user.creatorProfile.id),
+            creatorName: null,
+            bio: null,
+            avatarUrl: null,
+            thankYouMessage: null,
           },
+        });
+        await tx.creatorSocialLink.deleteMany({
+          where: { creatorId: user.creatorProfile.id },
         });
       }
 
-      // 3. Purge all sessions for this user
-      await tx.session.deleteMany({
-        where: { userId },
-      });
+      // 3. Remove every way back in: sign-in methods (Google, password,
+      //    connected YouTube), sessions and push tokens
+      await tx.authAccount.deleteMany({ where: { userId } });
+      await tx.session.deleteMany({ where: { userId } });
+      await tx.pushToken.deleteMany({ where: { userId } });
     });
 
     return {
