@@ -18,7 +18,10 @@ import { ErrorCodes } from '../../common/errors/error-codes';
 import { CreatorStatus, PaymentStatus, SupportStatus } from '@buymeayard/types';
 
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { CONTRIBUTION_EVENTS } from '../notifications/events/notification.events';
+import {
+  CONTRIBUTION_EVENTS,
+  SupporterReceiptEvent,
+} from '../notifications/events/notification.events';
 import { PayoutsService, TransferOutcome } from '../payouts/payouts.service';
 import { RefundsService } from './refunds.service';
 import { toContributionMaterial } from '../supports/mappers/contribution-material.mapper';
@@ -369,7 +372,12 @@ export class PaymentsService {
           support: {
             include: {
               creator: {
-                select: { userId: true },
+                select: {
+                  userId: true,
+                  creatorName: true,
+                  slug: true,
+                  thankYouMessage: true,
+                },
               },
               items: {
                 include: { creatorMaterial: { include: { material: true } } },
@@ -462,6 +470,41 @@ export class PaymentsService {
           amount: payment.support.creatorAmount,
           message: hiddenFromCreator ? null : payment.support.message,
         });
+
+        // 6. The supporter's own receipt, whatever the gift's visibility
+        const receiptTo = (
+          payment.support.guestEmail ||
+          (payload.data.email ? String(payload.data.email) : '')
+        )
+          .trim()
+          .toLowerCase();
+        if (receiptTo) {
+          const first = payment.support.items[0]?.creatorMaterial;
+          const receipt: SupporterReceiptEvent = {
+            supportId: payment.support.id,
+            to: receiptTo,
+            creatorName: payment.support.creator.creatorName,
+            creatorSlug: payment.support.creator.slug,
+            materialName,
+            yards: yards > 0 ? yards : 1,
+            thumbnailUrl:
+              first?.customThumbnailUrl ??
+              first?.material?.thumbnailLargeUrl ??
+              first?.material?.thumbnailSmallUrl ??
+              null,
+            color: first?.material?.color ?? null,
+            amountPaid:
+              (payment.support.chargeAmount ?? payment.support.totalAmount) +
+              payment.support.processingFee,
+            currency: payment.support.chargeCurrency,
+            thankYouMessage: resolveThankYouMessage(
+              payment.support.creator.thankYouMessage,
+            ),
+            reference: payment.providerReference,
+            paidAt: new Date(),
+          };
+          this.eventEmitter.emit(CONTRIBUTION_EVENTS.RECEIPT, receipt);
+        }
       }
     }
 
