@@ -483,6 +483,129 @@ describe('PaymentsService.handleWebhook charge.success', () => {
   });
 });
 
+describe('PaymentsService.handleWebhook supporter receipt', () => {
+  function setup(supportOverrides: Record<string, unknown> = {}) {
+    const payment = {
+      id: 'payment-1',
+      supportId: 'support-1',
+      status: 'PROCESSING',
+      currency: 'NGN',
+      providerReference: 'ref-1',
+      support: {
+        id: 'support-1',
+        creatorId: 'creator-1',
+        creatorAmount: 450_000,
+        platformFee: 50_000,
+        totalAmount: 500_000,
+        chargeAmount: null,
+        processingFee: 10_000,
+        chargeCurrency: 'NGN',
+        visibility: 'ANONYMOUS',
+        guestName: 'Tomi',
+        guestEmail: 'Tomi@Example.com',
+        message: null,
+        creator: {
+          userId: 'user-1',
+          creatorName: 'Adeola',
+          slug: 'adeola',
+          thankYouMessage: ' Thanks a lot! ',
+        },
+        items: [
+          {
+            quantity: 2,
+            materialNameSnapshot: 'Adire',
+            creatorMaterial: {
+              materialId: 'mat-adire',
+              customThumbnailUrl: null,
+              material: {
+                color: '#7F3516',
+                thumbnailSmallUrl: 'https://cdn/adire-sm.png',
+                thumbnailLargeUrl: 'https://cdn/adire-lg.png',
+              },
+            },
+          },
+        ],
+        ...supportOverrides,
+      },
+    };
+    const tx = {
+      payment: { update: jest.fn() },
+      support: { update: jest.fn() },
+      paymentEvent: { create: jest.fn() },
+    };
+    const prisma = {
+      paymentEvent: { findUnique: jest.fn().mockResolvedValue(null) },
+      payment: { findUnique: jest.fn().mockResolvedValue(payment) },
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    };
+    const provider = {
+      providerName: 'PAYSTACK',
+      verifyWebhookSignature: jest.fn().mockResolvedValue({ isValid: true }),
+    };
+    const eventEmitter = { emit: jest.fn() };
+    const service = new PaymentsService(
+      prisma as never,
+      provider as never,
+      { recordSupportPayment: jest.fn() } as never,
+      eventEmitter as never,
+      {} as never,
+      {} as never,
+    );
+    const pay = (data: Record<string, unknown> = {}) =>
+      service.handleWebhook(
+        'sig',
+        {
+          event: 'charge.success',
+          data: { id: 1, reference: 'ref-1', ...data },
+        },
+        'raw',
+      );
+    return { pay, eventEmitter };
+  }
+
+  it('emails the supporter their receipt, even for an anonymous gift', async () => {
+    const { pay, eventEmitter } = setup();
+    await pay();
+
+    expect(eventEmitter.emit).toHaveBeenCalledWith(
+      'contribution.receipt',
+      expect.objectContaining({
+        to: 'tomi@example.com',
+        creatorName: 'Adeola',
+        creatorSlug: 'adeola',
+        materialName: 'Adire',
+        yards: 2,
+        thumbnailUrl: 'https://cdn/adire-lg.png',
+        color: '#7F3516',
+        amountPaid: 510_000,
+        currency: 'NGN',
+        thankYouMessage: 'Thanks a lot!',
+        reference: 'ref-1',
+      }),
+    );
+  });
+
+  it('uses the email Bachs sends when the gift has none yet', async () => {
+    const { pay, eventEmitter } = setup({ guestEmail: null });
+    await pay({ email: 'New@Example.com' });
+
+    expect(eventEmitter.emit).toHaveBeenCalledWith(
+      'contribution.receipt',
+      expect.objectContaining({ to: 'new@example.com' }),
+    );
+  });
+
+  it('sends no receipt when there is no email to send it to', async () => {
+    const { pay, eventEmitter } = setup({ guestEmail: null });
+    await pay();
+
+    expect(eventEmitter.emit).not.toHaveBeenCalledWith(
+      'contribution.receipt',
+      expect.anything(),
+    );
+  });
+});
+
 describe('PaymentsService.handleWebhook with a provider that normalizes events', () => {
   function setup(found: unknown = { id: 'pay-1', providerReference: 'chk_1' }) {
     const prisma = {

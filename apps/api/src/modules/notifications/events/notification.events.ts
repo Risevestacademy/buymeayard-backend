@@ -21,7 +21,27 @@ export interface PayoutNotificationEvent {
 
 export const CONTRIBUTION_EVENTS = {
   RECEIVED: 'contribution.received',
+  /** A paid gift: the receipt email to the supporter */
+  RECEIPT: 'contribution.receipt',
 } as const;
+
+export interface SupporterReceiptEvent {
+  supportId: string;
+  /** The supporter's own email, always sent to even for anonymous gifts */
+  to: string;
+  creatorName: string | null;
+  creatorSlug: string;
+  materialName: string;
+  yards: number;
+  thumbnailUrl?: string | null;
+  color?: string | null;
+  /** What the supporter paid, in minor units of `currency` */
+  amountPaid: number;
+  currency: string;
+  thankYouMessage: string;
+  reference: string;
+  paidAt: Date;
+}
 
 export interface ContributionNotificationEvent {
   supportId: string;

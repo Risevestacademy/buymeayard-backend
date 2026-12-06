@@ -7,9 +7,22 @@ import { renderEmailTemplate } from '../auth/email-templates/render-email-templa
 import {
   PayoutNotificationEvent,
   ContributionNotificationEvent,
+  SupporterReceiptEvent,
   NewDeviceLoginEvent,
   KycNotificationEvent,
 } from './events/notification.events';
+
+/** Minor units of a currency as text, e.g. 500000 NGN -> ₦5,000.00. */
+function formatMoney(minor: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('en-NG', {
+      style: 'currency',
+      currency,
+    }).format(minor / 100);
+  } catch {
+    return `${currency} ${(minor / 100).toLocaleString()}`;
+  }
+}
 
 @Injectable()
 export class NotificationDispatcherService {
@@ -52,6 +65,47 @@ export class NotificationDispatcherService {
       dashboardUrl: `${this.frontendUrl}/dashboard`,
     });
     await this.sendEmail(to, 'Welcome to BuyMeAYard', html);
+  }
+
+  /**
+   * The supporter's receipt, laid out like the success screen: the gift, the
+   * amount paid and the creator's thank-you note.
+   */
+  async sendSupporterReceiptEmail(event: SupporterReceiptEvent): Promise<void> {
+    const creatorName = event.creatorName?.trim() || 'the creator';
+    const color = /^#[0-9a-f]{3,8}$/i.test(event.color ?? '')
+      ? (event.color as string)
+      : '#AB491F';
+    const thumbUrl = /^https:\/\//i.test(event.thumbnailUrl ?? '')
+      ? (event.thumbnailUrl as string)
+      : '';
+    const baseUrl = this.frontendUrl.replace(/\/+$/, '');
+    const html = renderEmailTemplate('supporter-receipt', {
+      creatorName,
+      materialName: event.materialName,
+      yards: `${event.yards} ${event.yards === 1 ? 'yard' : 'yards'}`,
+      amountPaid: formatMoney(event.amountPaid, event.currency),
+      date: event.paidAt.toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }),
+      reference: event.reference,
+      thankYouMessage: event.thankYouMessage,
+      thumbUrl,
+      noThumb: thumbUrl ? '' : 'yes',
+      swatchColor: color,
+      pageUrl: `${baseUrl}/${event.creatorSlug}`,
+      appUrl: baseUrl,
+      logoUrl:
+        process.env.EMAIL_LOGO_URL ||
+        'https://res.cloudinary.com/dymntdsp9/image/upload/v1792739782/logo_mafsug.png',
+    });
+    await this.sendEmail(
+      event.to,
+      `Your gift to ${creatorName} is confirmed`,
+      html,
+    );
   }
 
   /**
