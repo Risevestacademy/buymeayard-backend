@@ -39,6 +39,62 @@ describe('validateEnv', () => {
     },
   );
 
+  describe('KYC_ENABLED', () => {
+    it('is on by default', () => {
+      expect(validateEnv(base).KYC_ENABLED).toBe(true);
+    });
+
+    it('lets staging boot without Didit settings when KYC is off', () => {
+      const {
+        DIDIT_API_KEY,
+        DIDIT_WORKFLOW_ID,
+        DIDIT_WEBHOOK_SECRET,
+        ...rest
+      } = didit;
+      void [DIDIT_API_KEY, DIDIT_WORKFLOW_ID, DIDIT_WEBHOOK_SECRET];
+      const env = validateEnv({
+        ...base,
+        ...rest,
+        NODE_ENV: 'staging',
+        KYC_ENABLED: 'false',
+      });
+      expect(env.KYC_ENABLED).toBe(false);
+    });
+
+    it('still needs the other required settings in staging when KYC is off', () => {
+      expect(() =>
+        validateEnv({ ...base, NODE_ENV: 'staging', KYC_ENABLED: 'false' }),
+      ).toThrow('BACHS_API_KEY');
+    });
+
+    it('still requires Didit settings in staging while KYC is on', () => {
+      const env: Record<string, unknown> = {
+        ...base,
+        ...didit,
+        NODE_ENV: 'staging',
+      };
+      delete env.DIDIT_API_KEY;
+      expect(() => validateEnv(env)).toThrow('DIDIT_API_KEY');
+    });
+
+    it('refuses to switch KYC off in production', () => {
+      expect(() =>
+        validateEnv({
+          ...base,
+          ...didit,
+          NODE_ENV: 'production',
+          KYC_ENABLED: 'false',
+        }),
+      ).toThrow('KYC_ENABLED=false is not allowed in production');
+    });
+
+    it('rejects a value that is not true or false', () => {
+      expect(() => validateEnv({ ...base, KYC_ENABLED: 'off' })).toThrow(
+        'KYC_ENABLED',
+      );
+    });
+  });
+
   it('defaults required KYC checks to all three', () => {
     expect(validateEnv(base).KYC_REQUIRED_CHECKS).toBe(
       'ID_VERIFICATION,LIVENESS,FACE_MATCH',

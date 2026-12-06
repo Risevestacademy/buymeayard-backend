@@ -533,6 +533,61 @@ describe('KycService', () => {
     });
   });
 
+  describe('KYC switched off (KYC_ENABLED=false)', () => {
+    beforeEach(() => {
+      config.KYC_ENABLED = false;
+    });
+
+    it('counts the creator as verified without calling the provider', async () => {
+      const creator = prisma.addCreator({ status: 'PROFILE_CREATED' });
+
+      const res = await service.getMyKyc(creator.userId);
+
+      expect(res).toMatchObject({
+        kycStatus: 'VERIFIED',
+        isKycCompleted: true,
+        canStartSession: false,
+      });
+      expect(creator.kycStatus).toBe('VERIFIED');
+      expect(creator.kycVerifiedAt).toBeInstanceOf(Date);
+      expect(creator.status).toBe('ACTIVE');
+      expect(provider.createSession).not.toHaveBeenCalled();
+      expect(prisma.audits[0]).toMatchObject({
+        action: 'CREATOR_KYC_STATUS_CHANGED',
+        newState: { kycStatus: 'VERIFIED', status: 'ACTIVE' },
+        metadata: { source: 'SYSTEM', reason: 'KYC_ENABLED=false' },
+      });
+    });
+
+    it('does not start a session', async () => {
+      const creator = prisma.addCreator();
+      await expect(start(creator.userId)).rejects.toMatchObject({
+        status: 400,
+      });
+      expect(provider.createSession).not.toHaveBeenCalled();
+      expect(creator.kycStatus).toBe('VERIFIED');
+    });
+
+    it('leaves a blocked or suspended creator alone', async () => {
+      const blocked = prisma.addCreator({ kycBlockedAt: new Date() });
+      await service.getMyKyc(blocked.userId);
+      expect(blocked.kycStatus).not.toBe('VERIFIED');
+
+      const suspended = prisma.addCreator({ status: 'SUSPENDED' });
+      await service.getMyKyc(suspended.userId);
+      expect(suspended.kycStatus).not.toBe('VERIFIED');
+      expect(suspended.status).toBe('SUSPENDED');
+    });
+
+    it('keeps normal behaviour when the flag is on or unset', async () => {
+      config.KYC_ENABLED = true;
+      const creator = prisma.addCreator();
+      const res = await service.getMyKyc(creator.userId);
+      expect(res.kycStatus).toBe('NOT_SUBMITTED');
+      expect(prisma.audits).toHaveLength(0);
+    });
+  });
+
   describe('inactivity expiry', () => {
     const stale = (submission: Record<string, unknown>) => {
       submission.createdAt = new Date(Date.now() - 31 * 60_000);

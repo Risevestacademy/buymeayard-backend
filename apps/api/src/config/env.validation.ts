@@ -71,7 +71,13 @@ export const envSchema = z.object({
   // Test deployments only: where a localhost checkout return URL is sent instead
   LOCALHOST_RETURN_ORIGIN: z.string().url().optional(),
 
-  // KYC (Didit)
+  // KYC (Didit). Set to false to switch identity verification off (staging
+  // only: creators count as verified, nothing is sent to Didit). Refused in
+  // production.
+  KYC_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
   DIDIT_API_KEY: z.string().optional(),
   DIDIT_WORKFLOW_ID: z.string().optional(),
   DIDIT_WEBHOOK_SECRET: z.string().optional(),
@@ -113,6 +119,13 @@ const PRODUCTION_REQUIRED_KEYS = [
   'CREATOR_FRONTEND_URL',
 ] as const;
 
+/** Not needed when identity verification is switched off. */
+const KYC_KEYS: ReadonlySet<string> = new Set([
+  'DIDIT_API_KEY',
+  'DIDIT_WORKFLOW_ID',
+  'DIDIT_WEBHOOK_SECRET',
+]);
+
 export type EnvConfig = z.infer<typeof envSchema>;
 
 export function validateEnv(config: Record<string, unknown>): EnvConfig {
@@ -123,8 +136,16 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
     );
   }
 
+  if (parsed.data.NODE_ENV === 'production' && !parsed.data.KYC_ENABLED) {
+    throw new Error(
+      'Config validation error: KYC_ENABLED=false is not allowed in production',
+    );
+  }
+
   if (isDeployedEnvironment(parsed.data.NODE_ENV)) {
-    const missing = PRODUCTION_REQUIRED_KEYS.filter((key) => !config[key]);
+    const missing = PRODUCTION_REQUIRED_KEYS.filter(
+      (key) => !config[key] && !(KYC_KEYS.has(key) && !parsed.data.KYC_ENABLED),
+    );
     if (missing.length > 0) {
       throw new Error(
         `Config validation error: missing required variables for a deployed environment: ${missing.join(', ')}`,
