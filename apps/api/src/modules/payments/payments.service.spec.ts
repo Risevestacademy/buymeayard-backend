@@ -212,8 +212,10 @@ describe('PaymentsService checkout callback and status', () => {
         },
       ],
       creator: { creatorName: 'Adeola', thankYouMessage: ' Thanks! ' },
+      guestEmail: 'ada@example.com',
     });
     await expect(service.getSupportStatus('support-1')).resolves.toMatchObject({
+      supporterEmail: 'ada@example.com',
       paid: true,
       status: 'PAID',
       amount: 500_000,
@@ -241,6 +243,7 @@ describe('PaymentsService checkout callback and status', () => {
     const res = await service.getSupportStatus('support-1');
     expect(res.paid).toBe(false);
     expect(res.thankYouMessage).toContain('Thank you');
+    expect(res.supporterEmail).toBeNull();
   });
 
   it('404s for an unknown support', async () => {
