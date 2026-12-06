@@ -36,6 +36,7 @@ import { isMobileRequest } from '../../common/utils/client-detection.util';
 import { KYC_CHECKS, parseKycChecks } from '../../config/env.validation';
 import { KycTransitionService } from './kyc-transition.service';
 import {
+  creatorStatusAfterKyc,
   missingRequiredChecks,
   OPEN_SUBMISSION_STATUSES,
   PROTECTED_CREATOR_STATUSES,
@@ -114,6 +115,15 @@ export class KycService {
     headers: IncomingHttpHeaders,
   ): Promise<StartKycSessionResponse> {
     const creator = await this.getCreatorOrThrow(userId);
+
+    if (!this.kycEnabled()) {
+      await this.waiveKyc(creator);
+      throw new BadRequestException({
+        code: ErrorCodes.VALIDATION_ERROR,
+        message:
+          'Identity verification is switched off in this environment, so there is nothing to verify. Your account is already counted as verified.',
+      });
+    }
     this.assertCanVerify(creator);
 
     if (dto?.dateOfBirth) {
@@ -185,6 +195,9 @@ export class KycService {
 
   async getMyKyc(userId: string): Promise<KycStatusResponse> {
     let creator = await this.getCreatorOrThrow(userId);
+    if (!this.kycEnabled()) {
+      creator = await this.waiveKyc(creator);
+    }
     let latest = await this.findLatestSubmission(creator.id);
 
     if (latest && this.shouldReconcile(latest)) {
@@ -881,6 +894,55 @@ export class KycService {
   private sessionTtlMs(): number {
     const minutes = this.configService.get<number>('KYC_SESSION_TTL_MINUTES');
     return (minutes && minutes > 0 ? minutes : 30) * 60_000;
+  }
+
+  /** False only when KYC_ENABLED=false (staging). Everything else keeps KYC on. */
+  private kycEnabled(): boolean {
+    return this.configService.get<boolean>('KYC_ENABLED') !== false;
+  }
+
+  /**
+   * With KYC switched off a creator counts as verified, so payouts and the
+   * dashboard work without calling Didit. Standing set by moderation and an
+   * admin's block are left alone.
+   */
+  private async waiveKyc(creator: CreatorWithUser): Promise<CreatorWithUser> {
+    if (
+      creator.kycStatus === KycStatus.VERIFIED ||
+      creator.kycBlockedAt ||
+      PROTECTED_CREATOR_STATUSES.has(creator.status)
+    ) {
+      return creator;
+    }
+    const status = creatorStatusAfterKyc(creator.status);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.creatorProfile.update({
+        where: { id: creator.id },
+        data: {
+          kycStatus: KycStatus.VERIFIED,
+          kycVerifiedAt: new Date(),
+          status,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          action: 'CREATOR_KYC_STATUS_CHANGED',
+          resourceType: 'CREATOR_PROFILE',
+          resourceId: creator.id,
+          previousState: {
+            kycStatus: creator.kycStatus,
+            status: creator.status,
+          },
+          newState: { kycStatus: KycStatus.VERIFIED, status },
+          metadata: {
+            source: KycReviewSource.SYSTEM,
+            reason: 'KYC_ENABLED=false',
+          },
+        },
+      });
+      return row;
+    });
+    return { ...updated, user: creator.user };
   }
 
   private async getCreatorOrThrow(userId: string): Promise<CreatorWithUser> {
