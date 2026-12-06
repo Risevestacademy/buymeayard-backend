@@ -240,6 +240,7 @@ export class PaymentsService {
         chargeCurrency: true,
         chargeAmount: true,
         processingFee: true,
+        guestEmail: true,
         items: {
           select: {
             quantity: true,
@@ -295,6 +296,7 @@ export class PaymentsService {
       materialName: support.items[0]?.materialNameSnapshot ?? null,
       creatorName: support.creator.creatorName,
       thankYouMessage: resolveThankYouMessage(support.creator.thankYouMessage),
+      supporterEmail: support.guestEmail ?? null,
     };
   }
 
