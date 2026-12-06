@@ -72,14 +72,14 @@ describe('syncSocialLink', () => {
       reply({ data: { username: 'ada' } }) as any,
     );
     expect(prisma.creatorSocialLink.upsert).toHaveBeenCalledWith({
-      where: { creatorId_platform: { creatorId: 'c1', platform: 'twitter' } },
+      where: { creatorId_platform: { creatorId: 'c1', platform: 'x' } },
       create: {
         creatorId: 'c1',
-        platform: 'twitter',
-        url: 'https://twitter.com/ada',
+        platform: 'x',
+        url: 'https://x.com/ada',
         verified: true,
       },
-      update: { url: 'https://twitter.com/ada', verified: true },
+      update: { url: 'https://x.com/ada', verified: true },
     });
   });
 
