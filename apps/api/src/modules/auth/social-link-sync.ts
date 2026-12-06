@@ -10,7 +10,7 @@ import type { PrismaClient } from '@prisma/client';
 export const PROVIDER_PLATFORM: Record<string, string> = {
   youtube: 'youtube',
   twitch: 'twitch',
-  twitter: 'x',
+  twitter: 'twitter',
   facebook: 'facebook',
   instagram: 'instagram',
   tiktok: 'tiktok',
