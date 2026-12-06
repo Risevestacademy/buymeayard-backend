@@ -53,4 +53,13 @@ export class SupportStatusResponseDto {
     description: "The creator's thank-you message, or the platform default",
   })
   thankYouMessage!: string;
+
+  @ApiProperty({
+    example: 'ada@example.com',
+    nullable: true,
+    type: String,
+    description:
+      "The supporter's own email, where the receipt goes. It comes from the payment provider, so it can be null until the payment is confirmed: keep polling until `paid` is true.",
+  })
+  supporterEmail!: string | null;
 }

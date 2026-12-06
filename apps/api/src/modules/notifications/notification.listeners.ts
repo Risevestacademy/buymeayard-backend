@@ -7,6 +7,7 @@ import {
   PayoutNotificationEvent,
   CONTRIBUTION_EVENTS,
   ContributionNotificationEvent,
+  SupporterReceiptEvent,
   KYC_NOTIFICATION_EVENTS,
   KycNotificationEvent,
 } from './events/notification.events';
@@ -70,6 +71,20 @@ export class NotificationListeners {
       `Handling contribution.received for creator: ${event.creatorUserId} from supporter: ${event.supporterName}`,
     );
     await this.dispatcher.dispatchContributionNotification(event);
+  }
+
+  /**
+   * A gift was paid: email the supporter their receipt
+   */
+  @OnEvent(CONTRIBUTION_EVENTS.RECEIPT)
+  async handleSupporterReceipt(event: SupporterReceiptEvent) {
+    try {
+      await this.dispatcher.sendSupporterReceiptEmail(event);
+    } catch (err) {
+      this.logger.error(
+        `Could not send the receipt for ${event.supportId}: ${err instanceof Error ? err.message : err}`,
+      );
+    }
   }
 
   /**

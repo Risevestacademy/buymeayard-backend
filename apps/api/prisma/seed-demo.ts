@@ -49,7 +49,7 @@ async function main() {
     create: {
       key: 'platform',
       value: {
-        platformFeePercent: 10,
+        platformFeePercent: 6,
         minimumWithdrawal: 100_000,
         payoutFeeTierLimit: 5_000_000,
         payoutFeeUpToLimit: 5_000,

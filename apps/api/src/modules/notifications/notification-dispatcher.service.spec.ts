@@ -2,6 +2,7 @@ import { NotificationDispatcherService } from './notification-dispatcher.service
 import {
   PayoutNotificationEvent,
   ContributionNotificationEvent,
+  SupporterReceiptEvent,
   NewDeviceLoginEvent,
   KycNotificationEvent,
 } from './events/notification.events';
@@ -185,6 +186,63 @@ describe('NotificationDispatcherService', () => {
         expect.stringContaining('Chidi just supported you with 3 yards!'),
         expect.stringContaining('Keep making wonderful designs!'),
       );
+    });
+  });
+
+  describe('sendSupporterReceiptEmail', () => {
+    const receipt: SupporterReceiptEvent = {
+      supportId: 'support-1',
+      to: 'tomi@example.com',
+      creatorName: 'Adeola',
+      creatorSlug: 'adeola',
+      materialName: 'Adire',
+      yards: 2,
+      thumbnailUrl: 'https://cdn/adire-lg.png',
+      color: '#7F3516',
+      amountPaid: 510_000,
+      currency: 'NGN',
+      thankYouMessage: 'Thanks a lot!',
+      reference: 'ref-1',
+      paidAt: new Date('2026-12-07T10:00:00Z'),
+    };
+    const sent = () => (service.sendEmail as jest.Mock).mock.calls[0];
+
+    it('sends a receipt that mirrors the success screen', async () => {
+      await service.sendSupporterReceiptEmail(receipt);
+
+      const [to, subject, html] = sent();
+      expect(to).toBe('tomi@example.com');
+      expect(subject).toBe('Your gift to Adeola is confirmed');
+      expect(html).toContain('Thank you for supporting Adeola');
+      expect(html).toContain('Adire');
+      expect(html).toContain('2 yards');
+      expect(html).toContain('5,100.00');
+      expect(html).toContain('Thanks a lot!');
+      expect(html).toContain('ref-1');
+      expect(html).toContain('7 Dec 2026');
+      expect(html).toContain('/adeola');
+      expect(html).toContain('https://cdn/adire-lg.png');
+      expect(html).not.toContain('{{');
+    });
+
+    it('falls back to a colour swatch without a thumbnail, and ignores unsafe values', async () => {
+      await service.sendSupporterReceiptEmail({
+        ...receipt,
+        yards: 1,
+        thumbnailUrl: 'javascript:alert(1)',
+        color: 'red; background: url(x)',
+        thankYouMessage: '<script>alert(1)</script>',
+        creatorName: null,
+      });
+
+      const html = sent()[2] as string;
+      expect(html).toContain('1 yard');
+      expect(html).not.toContain('<img src="javascript');
+      expect(html).not.toContain('url(x)');
+      expect(html).toContain('#AB491F');
+      expect(html).not.toContain('<script>');
+      expect(html).toContain('&lt;script&gt;');
+      expect(sent()[1]).toBe('Your gift to the creator is confirmed');
     });
   });
 
