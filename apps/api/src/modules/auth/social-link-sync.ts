@@ -6,7 +6,15 @@ import type { PrismaClient } from '@prisma/client';
  * platform's profile URL. Nothing is stored if the provider gives no handle.
  */
 
-/** Better Auth provider id -> creator social link platform. */
+/**
+ * Better Auth provider id -> creator social link platform.
+ *
+ * Better Auth calls it `twitter`, but a creator's X link is stored as `x`
+ * everywhere else (allowed platform list, manual links, delete by platform).
+ * Storing `twitter` would create a second X row next to a manual one and a
+ * connected link that cannot be removed, because `twitter` resolves to `x`
+ * on delete.
+ */
 export const PROVIDER_PLATFORM: Record<string, string> = {
   youtube: 'youtube',
   twitch: 'twitch',
