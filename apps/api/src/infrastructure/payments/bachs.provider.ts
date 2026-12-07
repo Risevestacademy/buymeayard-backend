@@ -288,6 +288,9 @@ export class BachsProvider implements PaymentProvider {
           data: {
             id: data.charge_id,
             reference: data.checkout_id,
+            // What the supporter was charged, in minor units, and in what
+            amount: data.amount == null ? undefined : fromDecimal(data.amount),
+            currency: data.currency ?? undefined,
             // Where the receipt went; the field name is read from the payload
             email: data.customer_email ?? data.customer?.email ?? undefined,
           },

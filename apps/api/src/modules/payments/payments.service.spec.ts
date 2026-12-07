@@ -438,7 +438,7 @@ describe('PaymentsService.handleWebhook charge.success', () => {
       },
     };
     const tx = {
-      payment: { update: jest.fn() },
+      payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       support: { update: jest.fn() },
       paymentEvent: { create: jest.fn() },
     };
@@ -532,7 +532,7 @@ describe('PaymentsService.handleWebhook supporter receipt', () => {
       },
     };
     const tx = {
-      payment: { update: jest.fn() },
+      payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       support: { update: jest.fn() },
       paymentEvent: { create: jest.fn() },
     };
@@ -772,5 +772,122 @@ describe('PaymentsService.initializePayment retries', () => {
     const res = await service.initializePayment('support-1');
 
     expect(res.paymentId).toBe('payment-winner');
+  });
+});
+
+describe('PaymentsService.handleWebhook crediting', () => {
+  function setup(claimed = 1) {
+    const payment = {
+      id: 'payment-1',
+      supportId: 'support-1',
+      status: 'PROCESSING',
+      currency: 'NGN',
+      amount: 510_000,
+      chargeAmount: null,
+      chargeCurrency: 'NGN',
+      support: {
+        id: 'support-1',
+        creatorId: 'creator-1',
+        creatorAmount: 470_000,
+        platformFee: 30_000,
+        totalAmount: 500_000,
+        processingFee: 10_000,
+        chargeAmount: null,
+        chargeCurrency: 'NGN',
+        visibility: 'PUBLIC',
+        creator: { userId: 'user-1' },
+        items: [],
+      },
+    };
+    const tx = {
+      payment: {
+        updateMany: jest.fn().mockResolvedValue({ count: claimed }),
+      },
+      support: { update: jest.fn() },
+      paymentEvent: { create: jest.fn() },
+    };
+    const prisma = {
+      paymentEvent: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+      payment: { findUnique: jest.fn().mockResolvedValue(payment) },
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    };
+    const provider = {
+      providerName: 'BACHS',
+      verifyWebhookSignature: jest.fn().mockResolvedValue({ isValid: true }),
+    };
+    const ledger = { recordSupportPayment: jest.fn() };
+    const eventEmitter = { emit: jest.fn() };
+    const service = new PaymentsService(
+      prisma as never,
+      provider as never,
+      ledger as never,
+      eventEmitter as never,
+      {} as never,
+      {} as never,
+    );
+    const pay = (data: Record<string, unknown> = {}) =>
+      service.handleWebhook(
+        'sig',
+        {
+          event: 'charge.success',
+          event_id: 'evt_1',
+          data: { id: 'ch_1', reference: 'chk_1', ...data },
+        },
+        'raw',
+      );
+    return { tx, prisma, ledger, eventEmitter, pay };
+  }
+
+  it('writes the ledger in the same transaction as the payment status', async () => {
+    const { tx, ledger, pay } = setup();
+    await pay({ amount: 510_000, currency: 'NGN' });
+    expect(ledger.recordSupportPayment).toHaveBeenCalledWith(
+      'payment-1',
+      'creator-1',
+      470_000,
+      30_000,
+      'NGN',
+      tx,
+    );
+  });
+
+  it('fails the webhook, so it is retried, when the ledger write fails', async () => {
+    const { ledger, eventEmitter, pay } = setup();
+    ledger.recordSupportPayment.mockRejectedValue(new Error('db down'));
+    await expect(pay()).rejects.toThrow('db down');
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
+  });
+
+  it('does not credit twice when another delivery got there first', async () => {
+    const { ledger, eventEmitter, pay } = setup(0);
+    await pay();
+    expect(ledger.recordSupportPayment).not.toHaveBeenCalled();
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
+  });
+
+  it('leaves the gift unpaid when less than the price was charged', async () => {
+    const { prisma, ledger, pay } = setup();
+    await pay({ amount: 509_999, currency: 'NGN' });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(ledger.recordSupportPayment).not.toHaveBeenCalled();
+    expect(prisma.paymentEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        eventType: 'charge.amount_mismatch',
+        providerEventId: 'mismatch:charge.success:evt_1',
+      }),
+    });
+  });
+
+  it.each([
+    ['more than the price', { amount: 600_000, currency: 'NGN' }],
+    ['another currency', { amount: 400, currency: 'GHS' }],
+    ['no amount reported', {}],
+  ])('credits the gift with %s', async (_case, data) => {
+    const { ledger, pay } = setup();
+    await pay(data);
+    expect(ledger.recordSupportPayment).toHaveBeenCalled();
   });
 });
