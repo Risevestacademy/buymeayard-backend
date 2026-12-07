@@ -254,12 +254,19 @@ describe('BachsProvider', () => {
             status: 'SUCCEEDED',
             checkout_id: 'chk_1',
             charge_id: 'ch_1',
+            amount: '5100.00',
+            currency: 'NGN',
           },
         }),
       ).toEqual({
         event: 'charge.success',
         event_id: 'evt_1',
-        data: { id: 'ch_1', reference: 'chk_1' },
+        data: {
+          id: 'ch_1',
+          reference: 'chk_1',
+          amount: 510_000,
+          currency: 'NGN',
+        },
       });
     });
 

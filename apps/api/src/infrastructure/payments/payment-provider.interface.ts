@@ -128,7 +128,7 @@ export interface PaymentProvider {
   /**
    * Turns the provider's webhook body into the internal event shape the
    * payment handler understands: `{ event, event_id, data: { id, reference } }`
-   * with `charge.success`, `transfer.success|failed|reversed` and
+   * (a charge also carries `amount` in minor units and `currency`) with `charge.success`, `transfer.success|failed|reversed` and
    * `refund.processed|failed`. Anything else comes back as `{ event: 'ignored' }`.
    * Providers whose body already has that shape may omit it.
    */

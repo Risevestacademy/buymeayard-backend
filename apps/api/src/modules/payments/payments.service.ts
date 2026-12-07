@@ -51,6 +51,14 @@ function feeInNaira(support: {
     : support.processingFee;
 }
 
+/** A charge event must not move a payment out of any of these. */
+const SETTLED_PAYMENT_STATUSES: string[] = [
+  PaymentStatus.SUCCESS,
+  PaymentStatus.REFUNDED,
+  PaymentStatus.PARTIALLY_REFUNDED,
+  PaymentStatus.CHARGEBACK,
+];
+
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -387,17 +395,28 @@ export class PaymentsService {
         },
       });
 
-      if (payment && payment.status !== PaymentStatus.SUCCESS) {
-        await this.prisma.$transaction(async (tx) => {
-          // 1. Mark payment as SUCCESS
-          await tx.payment.update({
-            where: { id: payment.id },
+      if (payment && !SETTLED_PAYMENT_STATUSES.includes(payment.status)) {
+        if (this.isShortPayment(payment, payload.data)) {
+          await this.recordShortPayment(payment, eventId, rawPayload);
+          return { received: true };
+        }
+
+        // Ledger accounts are looked up outside the transaction; the entries
+        // are written inside it, so a gift is never paid without being credited
+        const credited = await this.prisma.$transaction(async (tx) => {
+          // 1. Mark payment as SUCCESS. Only one delivery can win this.
+          const claimed = await tx.payment.updateMany({
+            where: {
+              id: payment.id,
+              status: { notIn: SETTLED_PAYMENT_STATUSES },
+            },
             data: {
               status: PaymentStatus.SUCCESS,
               paidAt: new Date(),
               providerTransactionId: payload.data.id?.toString(),
             },
           });
+          if (claimed.count === 0) return false;
 
           // 2. Mark support as PAID. Keep the payer's email from Bachs so
           // repeat supporters can be recognised.
@@ -422,16 +441,19 @@ export class PaymentsService {
               processedAt: new Date(),
             },
           });
-        });
 
-        // 4. Ledger credit entries
-        await this.ledgerService.recordSupportPayment(
-          payment.id,
-          payment.support.creatorId,
-          payment.support.creatorAmount,
-          payment.support.platformFee,
-          payment.currency,
-        );
+          // 4. Ledger credit entries
+          await this.ledgerService.recordSupportPayment(
+            payment.id,
+            payment.support.creatorId,
+            payment.support.creatorAmount,
+            payment.support.platformFee,
+            payment.currency,
+            tx,
+          );
+          return true;
+        });
+        if (!credited) return { received: true };
 
         // 5. Emit contribution received event for creator notifications (in-app & email)
         const yards = payment.support.items
@@ -509,6 +531,69 @@ export class PaymentsService {
     }
 
     return { received: true };
+  }
+
+  /**
+   * True when the provider reports less than we asked for. Amounts are only
+   * comparable in the same currency: Bachs lets a customer pay in another one,
+   * and it only sends success once the full price was collected.
+   */
+  private isShortPayment(
+    payment: {
+      id: string;
+      amount: number;
+      currency: string;
+      chargeAmount: number | null;
+      chargeCurrency: string | null;
+    },
+    data: { amount?: number; currency?: string },
+  ): boolean {
+    const expected = payment.chargeAmount ?? payment.amount;
+    const expectedCurrency = payment.chargeCurrency ?? payment.currency;
+    if (data.amount == null || !data.currency) {
+      this.logger.warn(
+        `Charge for payment ${payment.id} has no amount to check.`,
+      );
+      return false;
+    }
+    if (data.currency !== expectedCurrency) {
+      this.logger.warn(
+        `Payment ${payment.id} was priced in ${expectedCurrency} but paid in ${data.currency}; amount not compared.`,
+      );
+      return false;
+    }
+    return data.amount < expected;
+  }
+
+  /** Leaves the gift unpaid and keeps the provider's message for follow-up. */
+  private async recordShortPayment(
+    payment: { id: string },
+    eventId: string,
+    rawPayload: any,
+  ) {
+    this.logger.error(
+      `Short payment for ${payment.id}: the gift was not marked paid (event ${eventId}).`,
+    );
+    try {
+      await this.prisma.paymentEvent.create({
+        data: {
+          paymentId: payment.id,
+          provider: this.paymentProvider.providerName,
+          eventType: 'charge.amount_mismatch',
+          // Its own key, so a corrected redelivery is still processed
+          providerEventId: `mismatch:${eventId}`,
+          payload: rawPayload,
+          processedAt: new Date(),
+        },
+      });
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== 'P2002'
+      ) {
+        throw error;
+      }
+    }
   }
 
   private async handleRefundEvent(

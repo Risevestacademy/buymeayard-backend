@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/database/prisma.service';
 import {
   AccountType,
@@ -43,7 +44,8 @@ export class LedgerService {
   }
 
   /**
-   * Records ledger entries for a completed support payment
+   * Records ledger entries for a completed support payment. Pass the caller's
+   * transaction so the entries commit together with the payment status.
    */
   async recordSupportPayment(
     transactionId: string,
@@ -51,6 +53,7 @@ export class LedgerService {
     creatorAmount: number,
     platformFee: number,
     currency = 'NGN',
+    transaction?: Prisma.TransactionClient,
   ) {
     const creatorAccount = await this.getOrCreateAccount(
       AccountType.CREATOR,
@@ -63,7 +66,7 @@ export class LedgerService {
       currency,
     );
 
-    return this.prisma.$transaction(async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
       // 1. Credit Creator Account
       await tx.ledgerEntry.create({
         data: {
@@ -89,7 +92,9 @@ export class LedgerService {
           reference: `FEE_${transactionId}`,
         },
       });
-    });
+    };
+
+    return transaction ? write(transaction) : this.prisma.$transaction(write);
   }
 
   /**
