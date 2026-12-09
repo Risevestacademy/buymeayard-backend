@@ -129,6 +129,9 @@ export class PaymentsService {
         amount:
           (support.chargeAmount ?? support.totalAmount) + support.processingFee,
         currency: support.chargeCurrency,
+        // Gifts made before this change already carry our own fee; adding
+        // Bachs's on top of that would charge the supporter twice
+        customerBearsFee: support.processingFee === 0,
         email: support.guestEmail ?? undefined,
         callbackUrl: callback,
         cancelUrl: cancel,

@@ -31,7 +31,6 @@ describe('SupportsService guest gifting', () => {
       fallback: ankara,
     },
     currencyRates: Record<string, number> = {},
-    collectionFeePercent = 0,
   ) {
     const prisma = {
       creatorProfile: {
@@ -60,7 +59,6 @@ describe('SupportsService guest gifting', () => {
     const config = {
       get: jest.fn().mockResolvedValue({
         platformFeePercent: 10,
-        collectionFeePercent,
         currencyRates,
       }),
     };
@@ -162,21 +160,15 @@ describe('SupportsService guest gifting', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('adds Bachs fee on top of the gift without touching the creator split', async () => {
-    const { service, prisma } = setup(
-      {},
-      { themed: adire, fallback: ankara },
-      {},
-      2,
-    );
+  it('adds no fee of its own: Bachs adds its fee at checkout', async () => {
+    const { service, prisma } = setup();
 
     const res = await service.createGuestIntent('adeola', { amount: 5000 });
 
-    // ₦5,000 gift grossed up for a 2% fee: 500,000 / 0.98 = 510,205 kobo
     expect(res).toMatchObject({
       amount: 500_000,
-      processingFee: 10_205,
-      totalToPay: 510_205,
+      processingFee: 0,
+      totalToPay: 500_000,
     });
     expect(prisma.support.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -184,7 +176,7 @@ describe('SupportsService guest gifting', () => {
           totalAmount: 500_000,
           platformFee: 50_000,
           creatorAmount: 450_000,
-          processingFee: 10_205,
+          processingFee: 0,
         }),
       }),
     );
