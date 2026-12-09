@@ -180,6 +180,27 @@ describe('BachsProvider', () => {
       expect(body.success_url).toBe('http://localhost:3000/thanks');
     });
 
+    it('asks Bachs to add its fee on top only when told to', async () => {
+      reply(201, { checkout_id: 'chk_1', checkout_url: 'https://pay/chk_1' });
+      reply(201, { checkout_id: 'chk_2', checkout_url: 'https://pay/chk_2' });
+      const base = {
+        paymentId: 'pay-1',
+        supportId: 'sup-1',
+        amount: 500_000,
+        currency: 'NGN',
+      };
+
+      await make().initializePayment({ ...base, customerBearsFee: true });
+      await make().initializePayment({ ...base, paymentId: 'pay-2' });
+
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+        customer_bears_fee: true,
+      });
+      expect(JSON.parse(fetchMock.mock.calls[1][1].body)).not.toHaveProperty(
+        'customer_bears_fee',
+      );
+    });
+
     it('leaves the customer out so the checkout collects the email', async () => {
       reply(201, { checkout_id: 'chk_1', checkout_url: 'https://pay/chk_1' });
       await make().initializePayment({

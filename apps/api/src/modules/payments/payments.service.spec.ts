@@ -71,7 +71,9 @@ describe('PaymentsService.initializePayment contribution gate', () => {
     await expect(service.initializePayment('support-1')).resolves.toMatchObject(
       { paymentId: 'payment-1' },
     );
-    expect(provider.initializePayment).toHaveBeenCalled();
+    expect(provider.initializePayment).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 500_000, customerBearsFee: true }),
+    );
   });
 
   it('returns a 400 with the provider message when it rejects the checkout', async () => {

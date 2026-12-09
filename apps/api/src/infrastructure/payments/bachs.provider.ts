@@ -158,6 +158,7 @@ export class BachsProvider implements PaymentProvider {
           price_type: 'fixed',
         },
         ...(params.email ? { customer: { email: params.email } } : {}),
+        ...(params.customerBearsFee ? { customer_bears_fee: true } : {}),
         reference: params.paymentId,
         success_url: params.callbackUrl,
         cancel_url: params.cancelUrl ?? params.callbackUrl,
