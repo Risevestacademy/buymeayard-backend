@@ -1,4 +1,3 @@
-import { processingFeeFor } from './utils/processing-fee.util';
 import {
   Injectable,
   BadRequestException,
@@ -124,8 +123,7 @@ export class SupportsService {
     requestedCurrency: string | undefined,
     unitPrice: number,
   ) {
-    const { currencyRates, collectionFeePercent } =
-      await this.platformSettings.get();
+    const { currencyRates } = await this.platformSettings.get();
     const { currency, rate } = resolveChargeCurrency(
       requestedCurrency,
       currencyRates,
@@ -153,8 +151,9 @@ export class SupportsService {
       yards,
       chargeCurrency: currency,
       chargeAmount,
-      // Bachs's fee, paid by the supporter on top of the gift
-      processingFee: processingFeeFor(chargeAmount, collectionFeePercent),
+      // Bachs adds its own fee at checkout (customer_bears_fee), so none is
+      // added here
+      processingFee: 0,
       rate,
     };
   }

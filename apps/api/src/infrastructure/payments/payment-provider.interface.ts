@@ -3,6 +3,8 @@ export interface InitializePaymentParams {
   supportId: string;
   amount: number; // minor units
   currency: string;
+  /** The provider adds its processing fee on top, so the gift arrives whole. */
+  customerBearsFee?: boolean;
   /** Omit to let the provider's checkout collect it. */
   email?: string;
   metadata?: Record<string, any>;
