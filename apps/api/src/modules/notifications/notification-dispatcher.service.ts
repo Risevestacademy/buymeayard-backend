@@ -30,6 +30,8 @@ export class NotificationDispatcherService {
   private smtpTransport: nodemailer.Transporter;
   private readonly emailFrom: string;
   private readonly frontendUrl: string;
+  /** Absolute URL, because email clients can't load a path. */
+  private readonly logoUrl: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -37,6 +39,9 @@ export class NotificationDispatcherService {
   ) {
     this.emailFrom =
       process.env.EMAIL_FROM || 'BuyMeAYard <buymeayard@gmail.com>';
+    this.logoUrl =
+      process.env.EMAIL_LOGO_URL ||
+      'https://res.cloudinary.com/dymntdsp9/image/upload/v1792739782/logo_mafsug.png';
     this.frontendUrl =
       process.env.CREATOR_FRONTEND_URL ||
       process.env.FRONTEND_URL ||
@@ -58,9 +63,7 @@ export class NotificationDispatcherService {
   async sendCreatorWelcomeEmail(to: string, name?: string): Promise<void> {
     const html = renderEmailTemplate('welcome', {
       name: name || 'there',
-      logoUrl:
-        process.env.EMAIL_LOGO_URL ||
-        'https://res.cloudinary.com/dymntdsp9/image/upload/v1792739782/logo_mafsug.png',
+      logoUrl: this.logoUrl,
       appUrl: this.frontendUrl,
       dashboardUrl: `${this.frontendUrl}/dashboard`,
     });
@@ -79,27 +82,26 @@ export class NotificationDispatcherService {
     const thumbUrl = /^https:\/\//i.test(event.thumbnailUrl ?? '')
       ? (event.thumbnailUrl as string)
       : '';
-    const baseUrl = this.frontendUrl.replace(/\/+$/, '');
     const html = renderEmailTemplate('supporter-receipt', {
       creatorName,
       materialName: event.materialName,
-      yards: `${event.yards} ${event.yards === 1 ? 'yard' : 'yards'}`,
       amountPaid: formatMoney(event.amountPaid, event.currency),
-      date: event.paidAt.toLocaleDateString('en-GB', {
+      date: event.paidAt.toLocaleString('en-GB', {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: 'Africa/Lagos',
       }),
       reference: event.reference,
       thankYouMessage: event.thankYouMessage,
+      supporterEmail: event.to,
       thumbUrl,
       noThumb: thumbUrl ? '' : 'yes',
       swatchColor: color,
-      pageUrl: `${baseUrl}/${event.creatorSlug}`,
-      appUrl: baseUrl,
-      logoUrl:
-        process.env.EMAIL_LOGO_URL ||
-        'https://res.cloudinary.com/dymntdsp9/image/upload/v1792739782/logo_mafsug.png',
+      logoUrl: this.logoUrl,
     });
     await this.sendEmail(
       event.to,
@@ -109,9 +111,20 @@ export class NotificationDispatcherService {
   }
 
   /**
+   * The designed templates carry the logo themselves; the short inline emails
+   * (payouts, security, KYC, tickets) get it added at the top.
+   */
+  private withLogo(html: string): string {
+    if (html.includes(this.logoUrl)) return html;
+    const logo = `<div style="text-align:center;padding:24px 0 16px;"><img src="${this.logoUrl}" width="158" height="24" alt="Buy Me a Yard" style="width:158px;height:24px;" /></div>`;
+    return logo + html;
+  }
+
+  /**
    * Helper to send an HTML email via Brevo HTTPS or SMTP fallback.
    */
   async sendEmail(to: string, subject: string, html: string): Promise<void> {
+    html = this.withLogo(html);
     try {
       if (process.env.BREVO_API_KEY) {
         const match = this.emailFrom.match(/^(?:(.*)<)?([^>]+)>?$/);

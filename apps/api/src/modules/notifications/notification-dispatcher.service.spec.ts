@@ -213,14 +213,15 @@ describe('NotificationDispatcherService', () => {
       const [to, subject, html] = sent();
       expect(to).toBe('tomi@example.com');
       expect(subject).toBe('Your gift to Adeola is confirmed');
-      expect(html).toContain('Thank you for supporting Adeola');
+      expect(html).toContain('You just made their day!');
+      expect(html).toContain('A message from Adeola');
       expect(html).toContain('Adire');
-      expect(html).toContain('2 yards');
       expect(html).toContain('5,100.00');
       expect(html).toContain('Thanks a lot!');
       expect(html).toContain('ref-1');
-      expect(html).toContain('7 Dec 2026');
-      expect(html).toContain('/adeola');
+      expect(html).toContain('7 Dec 2026, 11:00');
+      expect(html).toContain('tomi@example.com');
+      expect(html).toContain('logo_mafsug.png');
       expect(html).toContain('https://cdn/adire-lg.png');
       expect(html).not.toContain('{{');
     });
@@ -236,13 +237,37 @@ describe('NotificationDispatcherService', () => {
       });
 
       const html = sent()[2] as string;
-      expect(html).toContain('1 yard');
       expect(html).not.toContain('<img src="javascript');
       expect(html).not.toContain('url(x)');
       expect(html).toContain('#AB491F');
       expect(html).not.toContain('<script>');
       expect(html).toContain('&lt;script&gt;');
       expect(sent()[1]).toBe('Your gift to the creator is confirmed');
+    });
+  });
+
+  describe('sendEmail logo', () => {
+    const logo = 'logo_mafsug.png';
+
+    it('adds the logo to an email that has none, and leaves one that has it', async () => {
+      (service.sendEmail as jest.Mock).mockRestore();
+      const sendMail = jest.fn().mockResolvedValue(undefined);
+      (service as any).smtpTransport = { sendMail };
+      delete process.env.BREVO_API_KEY;
+
+      await service.sendEmail('a@example.com', 'Payout', '<p>Paid</p>');
+      const withLogo = sendMail.mock.calls[0][0].html as string;
+      expect(withLogo.startsWith('<div')).toBe(true);
+      expect(withLogo).toContain(logo);
+      expect(withLogo).toContain('<p>Paid</p>');
+
+      await service.sendEmail(
+        'a@example.com',
+        'Receipt',
+        `<img src="https://res.cloudinary.com/dymntdsp9/image/upload/v1792739782/${logo}" />`,
+      );
+      const again = sendMail.mock.calls[1][0].html as string;
+      expect(again.split(logo)).toHaveLength(2);
     });
   });
 
