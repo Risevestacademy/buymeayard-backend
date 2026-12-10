@@ -282,7 +282,6 @@ export class NotificationDispatcherService {
         title,
         body,
         data: {
-          url: `/payouts/${event.payoutId}`,
           type,
           payoutId: event.payoutId,
         },
@@ -359,7 +358,6 @@ export class NotificationDispatcherService {
         // No supporter note: push text shows on lock screens.
         body: `${event.supporterName} bought ${event.yards} yards of ${event.materialName} (₦${formattedAmount})`,
         data: {
-          url: `/transactions/${event.supportId}`,
           type: 'CONTRIBUTION_RECEIVED',
           contributionId: event.supportId,
         },

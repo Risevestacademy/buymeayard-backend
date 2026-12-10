@@ -86,7 +86,7 @@ async function bootstrap() {
     )
     .addTag(
       'push-tokens',
-      "Register the device's Expo push token after login and remove it on logout. The backend sends push for payouts and contributions with `data.url` (in-app route) plus `payoutId` or `contributionId`. Only sent when the matching `pushOn*` notification preference is on.",
+      "Register the device's Expo push token after login and remove it on logout. The backend sends push for payouts and contributions with `data.type` plus `payoutId` or `contributionId` (no route: the app decides where a tap goes). Only sent when the matching `pushOn*` notification preference is on.",
     )
     .build();
 

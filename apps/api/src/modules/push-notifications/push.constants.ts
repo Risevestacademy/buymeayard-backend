@@ -12,7 +12,7 @@ export const RECEIPT_DELAY_MS = 15 * 60 * 1000;
 export interface PushPayload {
   title: string;
   body: string;
-  /** `data.url` is the in-app route opened on tap; also carries related ids. */
+  /** Carries the type and related ids; the app decides where a tap goes. */
   data?: Record<string, unknown>;
 }
 
