@@ -274,7 +274,7 @@ describe('NotificationDispatcherService', () => {
   describe('push', () => {
     const user = { id: 'user-1', name: 'Ada', email: 'ada@example.com' };
 
-    it('pushes a payout with data.url and payoutId', async () => {
+    it('pushes a payout with its type and payoutId, and no url', async () => {
       prisma.user.findUnique.mockResolvedValue(user);
       prisma.notificationPreference.findUnique.mockResolvedValue({
         userId: 'user-1',
@@ -291,7 +291,6 @@ describe('NotificationDispatcherService', () => {
         expect.objectContaining({
           title: 'Money landed',
           data: {
-            url: '/payouts/payout-9',
             type: 'PAYOUT_COMPLETED',
             payoutId: 'payout-9',
           },
@@ -318,7 +317,6 @@ describe('NotificationDispatcherService', () => {
 
       const [, payload] = push.sendToUser.mock.calls[0];
       expect(payload.data).toEqual({
-        url: '/transactions/sup-7',
         type: 'CONTRIBUTION_RECEIVED',
         contributionId: 'sup-7',
       });
