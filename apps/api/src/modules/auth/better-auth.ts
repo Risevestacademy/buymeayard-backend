@@ -303,10 +303,20 @@ export function createBetterAuth(
       encryptOAuthTokens: true,
       accountLinking: {
         enabled: true,
-        // youtube and tiktok return no email, so trusting them cannot link a
-        // sign-in to someone else's account. Without this a connect fails with
-        // unable_to_link_account (the profile is not email-verified).
-        trustedProviders: ['google', 'apple', 'youtube', 'tiktok'],
+        // Creators connect their social accounts from the dashboard. Without
+        // this a connect fails with unable_to_link_account, because Better
+        // Auth only links profiles it can call email-verified. youtube and
+        // tiktok return no email at all.
+        trustedProviders: [
+          'google',
+          'apple',
+          'youtube',
+          'tiktok',
+          'twitter',
+          'twitch',
+          'discord',
+          'facebook',
+        ],
         requireLocalEmailVerified: false,
         // Creators connect social accounts whose email differs from their own.
         allowDifferentEmails: true,
