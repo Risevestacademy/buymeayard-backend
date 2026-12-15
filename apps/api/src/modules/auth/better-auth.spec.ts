@@ -381,7 +381,16 @@ describe('createBetterAuth', () => {
 
       expect(passedConfig.account?.accountLinking).toEqual({
         enabled: true,
-        trustedProviders: ['google', 'apple', 'youtube'],
+        trustedProviders: [
+          'google',
+          'apple',
+          'youtube',
+          'tiktok',
+          'twitter',
+          'twitch',
+          'discord',
+          'facebook',
+        ],
         requireLocalEmailVerified: false,
         allowDifferentEmails: true,
       });
